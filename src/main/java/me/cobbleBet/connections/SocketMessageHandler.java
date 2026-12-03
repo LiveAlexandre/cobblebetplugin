@@ -36,6 +36,7 @@ public class SocketMessageHandler {
         listeners.add(new SocketMinesEventListener("minesEvent", client));
         listeners.add(new SocketPlinkoEventListener("plinkoEvent", client));
         listeners.add(new SocketRouletteEventListener("rouletteEvent", client));
+        listeners.add(new SocketDiceEventListener("diceEvent", client));
         listeners.add(new SocketSetEconomyListener("setEconomy", client));
         listeners.add(new SocketSetPermissionRequirementsListener("setPermissionRequirements", client));
         listeners.add(new SocketSetBroadcastSettingsListener("setBroadcastSettings", client));

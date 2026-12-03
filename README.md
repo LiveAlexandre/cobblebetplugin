@@ -56,6 +56,7 @@ Configuration is stored in `plugins/CobbleBet/`. Settings changed through the ow
 | `/cobblebet stats` | Opens server and game statistics. |
 | `/cobblebet panel` | Sends the owner a private link to the server panel. |
 | `/cobblebet game` | Opens the physical game management menu. |
+| `/dice` | Opens the in-game Dice table with live odds and payout previews. |
 | `/cobble build` | Opens the free physical-game builder. |
 | `/cobblebet reload` | Reloads the plugin configuration. |
 

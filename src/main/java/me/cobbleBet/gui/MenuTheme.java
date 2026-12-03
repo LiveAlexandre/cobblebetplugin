@@ -43,6 +43,22 @@ public final class MenuTheme {
         }
     }
 
+    public static void gameFrame(Inventory inventory, Material accent) {
+        frame(inventory, Material.GRAY_STAINED_GLASS_PANE);
+        ItemStack trim = item(accent, " ", NamedTextColor.GRAY);
+        inventory.setItem(0, trim);
+        inventory.setItem(8, trim);
+        inventory.setItem(inventory.getSize() - 9, trim);
+        inventory.setItem(inventory.getSize() - 1, trim);
+    }
+
+    public static ItemStack choice(Material material, String label, boolean selected, String hint) {
+        ItemStack choice = item(material, label, selected ? NamedTextColor.GREEN : NamedTextColor.WHITE,
+                selected ? "Selected" : hint);
+        if (selected) choice.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        return choice;
+    }
+
     public static boolean reducedMotion(Main plugin) {
         return plugin.getConfig().getBoolean("gamblingVisuals.reducedMotion", false);
     }

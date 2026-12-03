@@ -60,7 +60,7 @@ public final class RouletteController implements Listener {
         RouletteHolder holder = new RouletteHolder(Kind.BET);
         Inventory inventory = Bukkit.createInventory(holder, 27, MenuTheme.title("Roulette · Set your stake"));
         holder.inventory = inventory;
-        fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
+        fill(inventory, Material.RED_STAINED_GLASS_PANE);
         inventory.setItem(4, item(Material.GOLD_INGOT, "Balance " + MONEY.format(state.balance), NamedTextColor.GOLD,
                 "Choose a stake, then place your bet."));
         double[] amounts = {10, 50, 100, 500, 1000};
@@ -78,18 +78,18 @@ public final class RouletteController implements Listener {
         RouletteHolder holder = new RouletteHolder(Kind.BOARD);
         Inventory inventory = Bukkit.createInventory(holder, 54, MenuTheme.title("Roulette · Bet " + MONEY.format(state.bet)));
         holder.inventory = inventory;
-        fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
+        fill(inventory, Material.RED_STAINED_GLASS_PANE);
         putChoice(inventory, holder, 1, Material.RED_CONCRETE, "Red", "color:red", NamedTextColor.RED, "Pays 37/18× before extra house edge.");
         putChoice(inventory, holder, 4, Material.BLACK_CONCRETE, "Black", "color:black", NamedTextColor.WHITE, "Pays 37/18× before extra house edge.");
         putChoice(inventory, holder, 7, Material.LIME_CONCRETE, "Green", "color:green", NamedTextColor.GREEN, "Wins only when the wheel lands on 0. Pays 37×.");
         for (int number = 1; number <= 36; number++) {
             int slot = 8 + number;
             boolean red = RED.contains(number);
-            putChoice(inventory, holder, slot, red ? Material.RED_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE,
+            putChoice(inventory, holder, slot, red ? Material.RED_CONCRETE : Material.DEEPSLATE_TILES,
                     String.valueOf(number), "number:" + number, red ? NamedTextColor.RED : NamedTextColor.WHITE, "Pays 37× before extra house edge.");
         }
         putChoice(inventory, holder, 49, Material.LIME_STAINED_GLASS_PANE, "0", "number:0", NamedTextColor.GREEN, "Pays 37× before extra house edge.");
-        inventory.setItem(45, item(Material.ARROW, "Change bet", NamedTextColor.YELLOW, "Current bet: " + MONEY.format(state.bet)));
+        inventory.setItem(45, item(Material.ARROW, "Change stake", NamedTextColor.WHITE, "Current stake: " + MONEY.format(state.bet)));
         inventory.setItem(47, item(Material.GOLD_INGOT, "Stake " + MONEY.format(state.bet), NamedTextColor.GOLD,
                 "Pick a color or an exact number."));
         if (!state.preview.isEmpty()) showQuote(player, state, inventory);
@@ -180,7 +180,7 @@ public final class RouletteController implements Listener {
         RouletteHolder holder = new RouletteHolder(Kind.RESULT);
         Inventory inventory = Bukkit.createInventory(holder, 27, MenuTheme.title("Roulette · Spinning"));
         holder.inventory = inventory;
-        fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
+        fill(inventory, Material.RED_STAINED_GLASS_PANE);
         inventory.setItem(4, item(Material.GOLD_NUGGET, "▼ Winning pocket", NamedTextColor.GOLD));
         boolean reducedMotion = MenuTheme.reducedMotion(plugin);
         ItemStack[] pockets = new ItemStack[37];
@@ -306,7 +306,7 @@ public final class RouletteController implements Listener {
         inventory.setItem(52, item(Material.EMERALD, "Confirm spin", NamedTextColor.GREEN,
                 "Balance after stake: " + WagerPreview.money(plugin.getEconomyManager().getBalance(player) - state.bet)));
     }
-    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.gameFrame(inventory, accent); }
     private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
 
     private enum Kind { BET, BOARD, RESULT }

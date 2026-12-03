@@ -8,6 +8,7 @@ import me.cobbleBet.events.mysteriousGambler.WanderingGamblerService;
 import me.cobbleBet.gui.BlackjackController;
 import me.cobbleBet.gui.CobbleMenuController;
 import me.cobbleBet.gui.CoinflipController;
+import me.cobbleBet.gui.DiceController;
 import me.cobbleBet.gui.MinesController;
 import me.cobbleBet.gui.PlinkoController;
 import me.cobbleBet.gui.RouletteController;
@@ -42,6 +43,7 @@ public final class PluginRuntime {
         plugin.gamblingIndicatorManager = new GamblingIndicatorManager(plugin);
         plugin.menuController = new CobbleMenuController(plugin);
         plugin.coinflipController = new CoinflipController(plugin);
+        plugin.diceController = new DiceController(plugin);
         plugin.coinflipBoardManager = new CoinflipBoardManager(plugin);
         plugin.blackjackController = new BlackjackController(plugin);
         plugin.blackjackTableManager = new BlackjackTableManager(plugin);
@@ -55,6 +57,7 @@ public final class PluginRuntime {
         CommandRegistrar.register(plugin);
         register(plugin, plugin.menuController);
         register(plugin, plugin.coinflipController);
+        register(plugin, plugin.diceController);
         register(plugin, plugin.coinflipBoardManager);
         register(plugin, plugin.blackjackController);
         register(plugin, plugin.blackjackTableManager);

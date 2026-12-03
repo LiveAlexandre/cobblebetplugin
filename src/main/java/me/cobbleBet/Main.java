@@ -101,6 +101,7 @@ public final class Main extends JavaPlugin {
     public GamblingIndicatorManager gamblingIndicatorManager;
     public me.cobbleBet.gui.CobbleMenuController menuController;
     public me.cobbleBet.gui.CoinflipController coinflipController;
+    public me.cobbleBet.gui.DiceController diceController;
     public me.cobbleBet.visuals.CoinflipBoardManager coinflipBoardManager;
     public me.cobbleBet.gui.BlackjackController blackjackController;
     public me.cobbleBet.visuals.BlackjackTableManager blackjackTableManager;

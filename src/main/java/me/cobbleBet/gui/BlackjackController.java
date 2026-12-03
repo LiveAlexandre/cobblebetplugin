@@ -72,6 +72,7 @@ public final class BlackjackController implements Listener {
             fill(inv, Material.GREEN_STAINED_GLASS_PANE);
         }
         String dealerValue = state.started ? "?" : String.valueOf(state.dealerTotal);
+        inv.setItem(8, item(Material.GOLD_NUGGET, "Wallet " + MONEY.format(state.balance), NamedTextColor.GOLD));
         inv.setItem(4, item(Material.CLOCK, "Dealer · " + dealerValue, NamedTextColor.GOLD,
                 state.started ? "The second card is face down." : "Final total: " + state.dealerTotal));
         int[] dealerSlots = {10,11,12,13,14,15,16};
@@ -84,7 +85,7 @@ public final class BlackjackController implements Listener {
         Material marker = state.started ? Material.GOLD_NUGGET : win ? Material.EMERALD : push ? Material.GOLD_INGOT : Material.PAPER;
         NamedTextColor color = state.started || push ? NamedTextColor.GOLD : win ? NamedTextColor.GREEN : NamedTextColor.GRAY;
         inv.setItem(22, item(marker, state.result == null ? "Choose your move" : state.result, color,
-                "Balance: " + MONEY.format(state.balance),
+                "Stake: " + MONEY.format(state.stake),
                 state.winnings > 0 ? "Returned: " + MONEY.format(state.winnings) : "Your total: " + state.playerTotal));
         inv.setItem(31, item(Material.PLAYER_HEAD, player.getName() + " · " + state.playerTotal, NamedTextColor.AQUA));
         inv.setItem(47, state.started ? item(Material.IRON_SWORD, "Hit", NamedTextColor.YELLOW, "Draw one card.") : null);
@@ -104,7 +105,7 @@ public final class BlackjackController implements Listener {
             }, 7L);
         }
     }
-    private void putCards(Inventory inv,List<Card> cards,int[] slots,boolean hideDealer){for(int i=0;i<cards.size()&&i<slots.length;i++){if(hideDealer&&i==1)inv.setItem(slots[i],item(Material.GRAY_DYE,"Hidden card",NamedTextColor.GRAY));else{Card card=cards.get(i);boolean red=card.suit.equals("♥")||card.suit.equals("♦");inv.setItem(slots[i],item(red?Material.RED_STAINED_GLASS_PANE:Material.WHITE_STAINED_GLASS_PANE,card.rank+card.suit,red?NamedTextColor.RED:NamedTextColor.BLACK));}}}
+    private void putCards(Inventory inv,List<Card> cards,int[] slots,boolean hideDealer){for(int i=0;i<cards.size()&&i<slots.length;i++){if(hideDealer&&i==1)inv.setItem(slots[i],item(Material.GRAY_DYE,"Face-down card",NamedTextColor.GRAY));else{Card card=cards.get(i);boolean red=card.suit.equals("♥")||card.suit.equals("♦");inv.setItem(slots[i],item(red?Material.MAP:Material.PAPER,card.rank+" "+card.suit,red?NamedTextColor.RED:NamedTextColor.WHITE));}}}
     private List<Card> cards(JsonArray array){List<Card> cards=new ArrayList<>();if(array!=null)for(JsonElement el:array)try{JsonObject card=el.getAsJsonObject();cards.add(new Card(card.get("rank").getAsString(),card.get("suit").getAsString()));}catch(RuntimeException ignored){}return cards;}
     private int total(List<Card> cards){int value=0,aces=0;for(Card card:cards){if(card.rank.equals("A")){value+=11;aces++;}else if(List.of("J","Q","K").contains(card.rank))value+=10;else try{value+=Integer.parseInt(card.rank);}catch(NumberFormatException ignored){}}while(value>21&&aces-->0)value-=10;return value;}
 
@@ -112,7 +113,7 @@ public final class BlackjackController implements Listener {
     @EventHandler public void close(InventoryCloseEvent event){if(!(event.getPlayer() instanceof Player player)||!(event.getInventory().getHolder() instanceof MenuHolder holder)||holder.kind!=Kind.BET)return;Bukkit.getScheduler().runTask(plugin,()->{State state=states.get(player.getUniqueId());if(state!=null&&(state.started||state.awaitingStart))return;cancelPhysical(player.getUniqueId());});}
     private void custom(Player player){State state=states.computeIfAbsent(player.getUniqueId(),key->new State());state.awaitingStart=true;player.closeInventory();player.sendMessage(Component.text("Type your Blackjack bet in chat, or type cancel.",NamedTextColor.AQUA));new ConversationFactory(plugin).withLocalEcho(false).withTimeout(30).addConversationAbandonedListener(event->{if(!event.gracefulExit()){state.awaitingStart=false;Bukkit.getScheduler().runTask(plugin,()->cancelPhysical(player.getUniqueId()));}}).withFirstPrompt(new StringPrompt(){@Override public @NotNull String getPromptText(@NotNull ConversationContext context){return"";}@Override public Prompt acceptInput(@NotNull ConversationContext context,String input){state.awaitingStart=false;if(!input.equalsIgnoreCase("cancel"))Bukkit.getScheduler().runTask(plugin,()->start(player,input));else Bukkit.getScheduler().runTask(plugin,()->cancelPhysical(player.getUniqueId()));return END_OF_CONVERSATION;}}).buildConversation(player).begin();}
     private void cancelPhysical(UUID player){String table=physicalTables.remove(player);if(plugin.gamblingIndicatorManager!=null)plugin.gamblingIndicatorManager.cancelPhysicalReveal(player);if(table!=null)plugin.blackjackTableManager.cancel(table,player);}
-    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.gameFrame(inventory, accent); }
     private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
     public record Card(String rank,String suit){} private static final class State{List<Card>player=List.of(),dealer=List.of();int playerTotal,dealerTotal;boolean started,awaitingStart,physicalResult;long settledUntil,nextActionAt;double balance,winnings,stake;String result,outcome;}
     private enum Kind{BET,TABLE} private static final class MenuHolder implements InventoryHolder{final Kind kind;Inventory inventory;MenuHolder(Kind kind){this.kind=kind;}@Override public @NotNull Inventory getInventory(){return inventory;}}

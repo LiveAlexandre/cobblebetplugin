@@ -49,11 +49,16 @@ public final class PlinkoController implements Listener {
 
     private void openSetup(Player player) {
         State state = states.computeIfAbsent(player.getUniqueId(), ignored -> new State());
-        Holder holder = new Holder();
-        Inventory inventory = Bukkit.createInventory(holder, 54, MenuTheme.title("Plinko"));
-        holder.inventory = inventory;
-        fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
-        inventory.setItem(4, item(Material.SLIME_BALL, "Configure your drop", NamedTextColor.LIGHT_PURPLE, "Choose the options below, then press Drop."));
+        Inventory current = player.getOpenInventory().getTopInventory();
+        boolean alreadyOpen = current.getHolder() instanceof Holder;
+        Inventory inventory = current;
+        if (!alreadyOpen) {
+            Holder holder = new Holder();
+            inventory = Bukkit.createInventory(holder, 54, MenuTheme.title("Plinko · Drop setup"));
+            holder.inventory = inventory;
+            fill(inventory, Material.PURPLE_STAINED_GLASS_PANE);
+        }
+        inventory.setItem(4, item(Material.SLIME_BALL, "Drop setup", NamedTextColor.LIGHT_PURPLE));
         inventory.setItem(8, item(Material.GOLD_NUGGET, "Balance: " + MONEY.format(state.balance), NamedTextColor.GOLD));
         inventory.setItem(9, item(Material.GOLD_INGOT, "Stake per ball", NamedTextColor.GOLD, "Selected: " + MONEY.format(state.bet)));
         double[] bets = {10, 50, 100, 500, 1000};
@@ -77,7 +82,7 @@ public final class PlinkoController implements Listener {
         inventory.setItem(45, item(Material.PAPER, "Drop preview", NamedTextColor.AQUA, preview));
         inventory.setItem(49, item(Material.SLIME_BLOCK, "Drop " + state.ballCount + (state.ballCount == 1 ? " ball" : " balls"), NamedTextColor.GREEN, preview));
         inventory.setItem(53, item(Material.BARRIER, "Close", NamedTextColor.RED));
-        player.openInventory(inventory);
+        if (!alreadyOpen) player.openInventory(inventory);
     }
 
     private void drop(Player player) {
@@ -188,11 +193,11 @@ public final class PlinkoController implements Listener {
     }
 
     private void cancelPhysical(UUID player) { String board = physicalBoards.remove(player); if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.cancelPhysicalReveal(player); if (board != null) plugin.plinkoBoardManager.cancel(board, player); }
-    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.gameFrame(inventory, accent); }
     private boolean validBet(double value) { return Double.isFinite(value) && value >= .1 && value <= 1e12 && Math.abs(value * 10 - Math.round(value * 10)) <= .001; }
-    private ItemStack selectedStake(boolean selected, double amount) { return item(selected ? Material.EMERALD : Material.GOLD_INGOT, MONEY.format(amount), selected ? NamedTextColor.GREEN : NamedTextColor.GOLD, selected ? "Selected stake per ball" : "Click to select this stake."); }
+    private ItemStack selectedStake(boolean selected, double amount) { return MenuTheme.choice(Material.GOLD_INGOT, MONEY.format(amount), selected, "Select stake per ball"); }
     private ItemStack selectedRisk(boolean selected, Material material, String name, String lore) { return item(selected ? Material.NETHER_STAR : material, name, selected ? NamedTextColor.GREEN : NamedTextColor.WHITE, selected ? "Selected" : lore); }
-    private ItemStack selected(boolean selected, Material material, String name, String lore) { return item(selected ? Material.LIME_DYE : material, name, selected ? NamedTextColor.GREEN : NamedTextColor.WHITE, selected ? "Selected" : lore); }
+    private ItemStack selected(boolean selected, Material material, String name, String lore) { return MenuTheme.choice(material, name, selected, lore); }
     private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
     private static final class State { String risk = "medium"; int rows = 12, ballCount = 1; boolean pending; int requestSequence; double balance, bet = 50; }
     private static final class Holder implements InventoryHolder { Inventory inventory; @Override public @NotNull Inventory getInventory() { return inventory; } }

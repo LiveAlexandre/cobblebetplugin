@@ -25,7 +25,7 @@ commands:
   plinko:
     description: Explains how to use a physical Plinko board.
   dice:
-    description: Shows players how to open Dice.
+    description: Opens the in-game Dice table.
   crash:
     description: Shows players how to open Crash.
   wallet:

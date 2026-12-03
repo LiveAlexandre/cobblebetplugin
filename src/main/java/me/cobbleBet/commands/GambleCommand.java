@@ -21,6 +21,7 @@ public class GambleCommand implements CommandExecutor {
         if (!(sender instanceof Player player)) return true;
 
         Main main = Main.getInstance();
+        if (args.length == 1 && args[0].equalsIgnoreCase("dice")) return main.diceController.open(player);
         if (main.cobbleSocketClient == null || !main.cobbleSocketClient.isApproved()) {
             player.sendMessage(Component.text("CobbleBet Plugin is not connected to the CobbleBet server.", NamedTextColor.RED));
             return true;

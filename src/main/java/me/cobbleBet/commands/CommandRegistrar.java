@@ -25,7 +25,11 @@ public final class CommandRegistrar {
 
         require(plugin, "plinko").setExecutor(new PlinkoCommand());
         GameShortcutCommand gameShortcut = new GameShortcutCommand();
-        require(plugin, "dice").setExecutor(gameShortcut);
+        require(plugin, "dice").setExecutor((sender, command, label, args) -> {
+            if (sender instanceof org.bukkit.entity.Player player) return plugin.diceController.open(player);
+            sender.sendMessage("Run /dice in Minecraft.");
+            return true;
+        });
         require(plugin, "crash").setExecutor(gameShortcut);
 
         WalletCommand wallet = new WalletCommand();

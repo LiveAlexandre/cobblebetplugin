@@ -92,7 +92,10 @@ public final class CoinflipController implements Listener {
         int page = Math.max(0, Math.min(requestedPage, pages - 1));
         MenuHolder holder = new MenuHolder(Kind.LOBBY, page, null, false);
         Inventory inv = Bukkit.createInventory(holder, 45, MenuTheme.title("Coinflip Lobby")); holder.inventory = inv;
-        fill(inv, Material.GRAY_STAINED_GLASS_PANE);
+        fill(inv, Material.YELLOW_STAINED_GLASS_PANE);
+        inv.setItem(4, item(Material.PLAYER_HEAD, "Open matches", NamedTextColor.WHITE,
+                listings.size() + " listed on this server"));
+        inv.setItem(8, item(Material.GOLD_NUGGET, "Wallet " + money(plugin.getEconomyManager().getBalance(player)), NamedTextColor.GOLD));
         int start = page * LISTING_SLOTS.length;
         for (int i = 0; i < LISTING_SLOTS.length && start + i < listings.size(); i++) {
             Listing listing = listings.get(start + i);
@@ -101,8 +104,8 @@ public final class CoinflipController implements Listener {
         }
         if (listings.isEmpty()) inv.setItem(22, item(Material.CLOCK, "No open Coinflips", NamedTextColor.GRAY,
                 "Create one and wait for a challenger."));
-        inv.setItem(36, item(Material.EMERALD, "Create a Coinflip", NamedTextColor.GREEN,
-                "Choose your stake."));
+        inv.setItem(36, item(Material.EMERALD, "Challenge a player", NamedTextColor.GREEN,
+                "Post a stake for another player to match."));
         if (page > 0) inv.setItem(39, item(Material.ARROW, "Previous page", NamedTextColor.WHITE));
         inv.setItem(40, item(Material.SUNFLOWER, "Refresh", NamedTextColor.YELLOW, listings.size() + " open on this server"));
         if (page + 1 < pages) inv.setItem(41, item(Material.ARROW, "Next page", NamedTextColor.WHITE));
@@ -385,7 +388,7 @@ public final class CoinflipController implements Listener {
     }
     private ItemStack head(OfflinePlayer owner, String name, NamedTextColor color) { ItemStack stack=new ItemStack(Material.PLAYER_HEAD); SkullMeta meta=(SkullMeta)stack.getItemMeta(); meta.setOwningPlayer(owner); meta.displayName(Component.text(name,color).decoration(TextDecoration.ITALIC,false)); stack.setItemMeta(meta); return stack; }
     private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
-    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.gameFrame(inventory, accent); }
     private int indexOfSlot(int slot){for(int i=0;i<LISTING_SLOTS.length;i++)if(LISTING_SLOTS[i]==slot)return i;return -1;}
     private String money(double amount){return MONEY.format(amount)+" "+currency;}
     public List<Listing> getListings(){return List.copyOf(listings);}
