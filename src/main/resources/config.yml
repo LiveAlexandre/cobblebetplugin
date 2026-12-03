@@ -114,7 +114,15 @@ debug:
 # SERVER EVENTS
 # ----------------------------------------
 
+physicalSpectators:
+  coinflip: true
+  roulette: true
+
 events:
+  luckyCache:
+    prizeItem: EMERALD
+    prizeAmount: 5
+    minutes: 10
   wanderingGambler:
     enabled: true
     # Chance checked once every 30 seconds while at least one eligible player is inside a village.

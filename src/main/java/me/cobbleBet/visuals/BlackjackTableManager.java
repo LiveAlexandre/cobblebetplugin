@@ -109,7 +109,16 @@ public final class BlackjackTableManager implements Listener {
     public Set<String> styles() { return PremiumModels.styles("saloon", "royal", "modern"); }
     public List<TableSummary> summaries() { return tables.values().stream().map(view -> view.table.summary()).toList(); }
     public TableSummary summary(String id) { View view = find(id); return view == null ? null : view.table.summary(); }
-    public void clearAll() { tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
+    public void clearAll() { plugin.tableAccess.clearGame("blackjack"); tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
+
+    public boolean createPreviewed(Player player) {
+        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
+        Location location = targetPlacement(player);
+        if (location == null) return false;
+        spawn(new Table(nextId(), location, Style.CLASSIC, PlayMode.WORLD, "BLACKJACK", false));
+        save();
+        return true;
+    }
 
     public void update(String id, UUID player, List<BlackjackController.Card> playerHand, List<BlackjackController.Card> dealerHand, int playerTotal, int dealerTotal, boolean started, String result) {
         View view = find(id); if (view == null) return;
@@ -153,6 +162,14 @@ public final class BlackjackTableManager implements Listener {
         TextDisplay title = text(table, point(table.location, 0, .73, .91), face, .66f); title.text(Component.text("♠  " + table.name + "  ♠", table.style.accent).decorate(TextDecoration.BOLD)); structure.add(title);
         TextDisplay prompt = text(table, point(table.location, 0, .48, .92), face, .50f); structure.add(prompt);
         TextDisplay feltMark = flatText(table, point(table.location, 0, .925, .02), face, .48f); structure.add(feltMark);
+        if (table.mode == PlayMode.WORLD) {
+            Location queueLocation = point(table.location, 0, .82, -1.25);
+            structure.add(interaction(queueLocation, .82f, .40f, "open:" + table.id));
+            TextDisplay queue = text(table, queueLocation.clone().add(0, .28, 0), face, .32f);
+            queue.setBillboard(Display.Billboard.CENTER);
+            queue.text(Component.text("Play / Queue", NamedTextColor.GOLD));
+            structure.add(queue);
+        }
         View view = new View(table, title, prompt, feltMark, structure); tables.put(table.id, view); reset(view);
     }
 
@@ -203,14 +220,24 @@ public final class BlackjackTableManager implements Listener {
     private ItemDisplay chip(Table table, Location at, float yaw, Material material, float scale) { return at.getWorld().spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private void display(Display display, Table table) { display.setPersistent(true); display.setViewRange(1.5f); display.setGlowing(table.glowing); PhysicalModelEntityCleaner.mark(plugin, display, "blackjack:" + table.id); if (table.glowing) display.setGlowColorOverride(table.style.glow); }
 
-    @EventHandler public void interact(PlayerInteractEntityEvent event) {
+    public boolean repair(Player player, String id) {
+        View view = available(player, id);
+        if (view == null) return false;
+        PhysicalModelEntityCleaner.removeModel(plugin, view.table.location, "blackjack", view.table.id);
+        replace(view, view.table);
+        return true;
+    }
+
+    @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         String value = event.getRightClicked().getPersistentDataContainer().get(key, PersistentDataType.STRING); if (value == null) return;
         event.setCancelled(true); String[] parts = value.split(":"); if (parts.length < 2) return;
         View view = find(parts[1]); if (view == null) return; Player player = event.getPlayer();
         if (parts[0].equals("open")) {
-            if (view.table.mode == PlayMode.GUI) { plugin.blackjackController.open(player); return; }
             UUID active = activePlayers.get(view.table.id);
+            if (player.getUniqueId().equals(active)) return;
+            if (!plugin.tableAccess.enter(player, "blackjack", view.table.id, view.table.location, () -> activePlayers.containsKey(view.table.id))) return;
+            if (view.table.mode == PlayMode.GUI) { plugin.blackjackController.openAt(player, view.table.id); return; }
             if (active == null) { if (activePlayers.containsValue(player.getUniqueId())) { player.sendMessage("§cYou are already using another Blackjack table."); return; } activePlayers.put(view.table.id, player.getUniqueId()); plugin.blackjackController.openPhysical(player, view.table.id); }
             else if (!active.equals(player.getUniqueId())) player.sendMessage("§cThis Blackjack table is already in use.");
             return;
@@ -220,7 +247,7 @@ public final class BlackjackTableManager implements Listener {
     @EventHandler public void quit(PlayerQuitEvent event) { UUID player = event.getPlayer().getUniqueId(); for (String id : new ArrayList<>(activePlayers.keySet())) if (player.equals(activePlayers.get(id))) cancel(id, player); }
 
     private View available(Player player, String id) { View view = find(id); if (view == null) { missing(player, id); return null; } if (activePlayers.containsKey(view.table.id)) { player.sendMessage("§cWait for the active Blackjack hand to finish first."); return null; } return view; }
-    private void replace(View old, Table table) { old.remove(); tables.remove(old.table.id); spawn(table); save(); }
+    private void replace(View old, Table table) { plugin.tableAccess.clear("blackjack", old.table.id); old.remove(); tables.remove(old.table.id); spawn(table); save(); }
     private View find(String id) { return id == null ? null : tables.get(id.toLowerCase(Locale.ROOT)); }
     private boolean missing(Player player, String id) { player.sendMessage("§cNo Blackjack table exists with ID §f" + id + "§c."); return false; }
     private String cleanName(String name) { return name == null || name.isBlank() ? "BLACKJACK" : name.substring(0, Math.min(28, name.length())); }

@@ -23,7 +23,7 @@ public final class GamblingAnimation {
     }
 
     public static int duration(boolean won, int tier) {
-        return won ? 76 + Math.max(0, Math.min(2, tier)) * 16 : 58;
+        return won ? 66 + Math.max(0, Math.min(2, tier)) * 12 : 48;
     }
 
     public static double opacity(int age, int duration) {
@@ -32,14 +32,14 @@ public final class GamblingAnimation {
     }
 
     public static double revealScale(int age) {
-        double t = clamp(age / 14.0);
-        double overshoot = 1.25;
+        double t = clamp(age / 12.0);
+        double overshoot = 0.85;
         return Math.max(0.06, 1 + (overshoot + 1) * Math.pow(t - 1, 3) + overshoot * Math.pow(t - 1, 2));
     }
 
     public static double countedAmount(double amount, int age) {
         if (!Double.isFinite(amount) || amount < 0) return 0;
-        return amount * easeOut(age / 28.0);
+        return amount * easeOut(age / 22.0);
     }
 }
 

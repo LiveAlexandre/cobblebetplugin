@@ -36,6 +36,11 @@ public class SocketUpdateBalanceListener extends SocketMessageListener {
             return;
         }
         Bukkit.getScheduler().runTask(Main.getInstance(), () -> {
+            JsonObject previous = transactionId.isBlank() ? null : completed.get(transactionId);
+            if (previous != null) {
+                if (client.isOpen()) client.send(previous.toString());
+                return;
+            }
             JsonObject result = new JsonObject();
             result.addProperty("type", "balanceUpdateResult");
             if (!transactionId.isBlank()) result.addProperty("transactionId", transactionId);
@@ -46,7 +51,14 @@ public class SocketUpdateBalanceListener extends SocketMessageListener {
                 double balance = json.get("balance").getAsDouble();
                 if (!Double.isFinite(balance)) throw new IllegalArgumentException("Invalid balance.");
                 EconomyManager eco = Main.getInstance().getEconomyManager();
-                if (!eco.setBalance(player, balance)) throw new IllegalStateException("The configured economy rejected the balance update.");
+                String reason = json.has("reason") && json.get("reason").isJsonPrimitive() ? json.get("reason").getAsString() : "";
+                String label = switch (reason) {
+                    case "game_payout" -> "Game payout";
+                    case "game_wager" -> "Game stake";
+                    case "game_refund" -> "Game refund";
+                    default -> "Server balance update";
+                };
+                if (!eco.setBalance(player, balance, label, transactionId)) throw new IllegalStateException("The configured economy rejected the balance update.");
                 result.addProperty("success", true);
                 result.addProperty("balance", balance);
                 Bukkit.getLogger().log(Level.INFO, player.getName() + "'s new balance is: " + balance);

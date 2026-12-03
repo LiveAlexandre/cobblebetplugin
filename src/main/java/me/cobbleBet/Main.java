@@ -29,6 +29,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class Main extends JavaPlugin {
+    public me.cobbleBet.gui.WalletReceipts walletReceipts;
+    public me.cobbleBet.gui.TableAccess tableAccess;
+    public me.cobbleBet.gui.ModelEditor modelEditor;
+    public me.cobbleBet.events.LuckyCache luckyCache;
 
     private static Main instance;
     public static double cobblebetPluginVersion = 1.1;

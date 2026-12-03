@@ -25,6 +25,7 @@ public final class CoinflipCommand implements CommandExecutor, TabCompleter {
         }
         var controller = Main.getInstance().coinflipController;
         if (args.length == 0) {
+            Main.getInstance().tableAccess.bind(player, "coinflip", null);
             controller.openLobby(player, 0);
             return true;
         }
@@ -42,6 +43,9 @@ public final class CoinflipCommand implements CommandExecutor, TabCompleter {
                 else controller.confirm(player, args[1], true);
             }
             case "refresh" -> controller.openLobby(player, 0);
+            case "rematch", "decline" -> {
+                if (args.length == 2) controller.answerRematch(player, args[1], args[0].equalsIgnoreCase("rematch"));
+            }
             default -> player.sendMessage("§eUsage: /coinflip [create <amount>|join <id>|cancel <id>|refresh]");
         }
         return true;

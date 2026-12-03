@@ -36,6 +36,18 @@ public final class PhysicalModelEntityCleaner {
         for (Entity entity : entities) mark(plugin, entity, model);
     }
 
+    public static void removeModel(Main plugin, Location origin, String game, String id) {
+        origin.getChunk().load();
+        NamespacedKey marker = markerKey(plugin);
+        for (Entity entity : origin.getWorld().getNearbyEntities(origin, 8, 7, 8)) {
+            String value = entity.getPersistentDataContainer().get(marker, PersistentDataType.STRING);
+            if (value == null) continue;
+            String[] parts = value.split(":");
+            if (parts.length >= 2 && parts[0].equals(game)
+                    && (parts[1].equals(id) || parts.length >= 3 && parts[2].equals(id))) entity.remove();
+        }
+    }
+
     public static int removeStale(Main plugin) {
         NamespacedKey marker = markerKey(plugin);
         int removed = 0;

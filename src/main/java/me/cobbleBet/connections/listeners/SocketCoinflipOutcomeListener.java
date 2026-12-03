@@ -25,11 +25,14 @@ public class SocketCoinflipOutcomeListener extends SocketMessageListener {
             boolean won = json.get("won").getAsBoolean();
             double amount = json.get("amount").getAsDouble();
             String opponent = json.has("opponent") ? json.get("opponent").getAsString() : "another player";
+            UUID opponentId = json.has("opponentUUID") && !json.get("opponentUUID").isJsonNull() ? UUID.fromString(json.get("opponentUUID").getAsString()) : null;
+            double stake = json.has("stake") ? json.get("stake").getAsDouble() : 0;
+            String round = json.has("roundId") ? json.get("roundId").getAsString() : "";
             if (!Double.isFinite(amount) || amount < 0) return;
             Bukkit.getScheduler().runTask(Main.getInstance(), () -> {
                 Player player = Bukkit.getPlayer(playerId);
                 if (player == null) return;
-                Main.getInstance().coinflipController.reveal(player, won, amount, opponent);
+                Main.getInstance().coinflipController.reveal(player, won, amount, opponent, opponentId, stake, round);
                 String result = won ? "won" : "lost";
                 Component message = Component.text("Coinflip: ", NamedTextColor.GOLD)
                         .append(Component.text("You " + result + " " + new DecimalFormat("#,##0.##").format(amount)

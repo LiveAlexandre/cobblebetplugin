@@ -28,7 +28,7 @@ public final class NativeDialogMenus {
                 ? DialogAction.commandTemplate("cobblebet menu " + button.action())
                 : DialogAction.staticAction(ClickEvent.runCommand("/cobblebet menu " + button.action()));
             actions.add(ActionButton.create(
-                Component.text(button.label(), color),
+                Component.text(button.label(), color).decorate(net.kyori.adventure.text.format.TextDecoration.BOLD),
                 Component.text(button.tooltip(), NamedTextColor.GRAY),
                 180,
                 action
@@ -45,7 +45,7 @@ public final class NativeDialogMenus {
             ? List.of(DialogInput.numberRange("wallet_percent", 300, Component.text("Selected amount", NamedTextColor.AQUA), "%s: %s%%", 5, 100, 50F, 5F))
             : List.of();
         Dialog dialog = Dialog.create(builder -> builder.empty()
-            .base(DialogBase.builder(Component.text(menu.title(), NamedTextColor.GOLD))
+            .base(DialogBase.builder(Component.text(menu.title(), NamedTextColor.GOLD).decorate(net.kyori.adventure.text.format.TextDecoration.BOLD))
                 .canCloseWithEscape(true)
                 .body(List.of(DialogBody.plainMessage(Component.text(menu.body(), NamedTextColor.WHITE))))
                 .inputs(inputs)

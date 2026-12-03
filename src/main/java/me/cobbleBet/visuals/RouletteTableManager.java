@@ -65,7 +65,16 @@ public final class RouletteTableManager implements Listener {
     public Set<String> styles() { return PremiumModels.styles("royal", "modern", "nether"); }
     public List<TableSummary> summaries() { return tables.values().stream().map(view -> view.table.summary()).toList(); }
     public TableSummary summary(String id) { View view = find(id); return view == null ? null : view.table.summary(); }
-    public void clearAll() { tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
+    public void clearAll() { plugin.tableAccess.clearGame("roulette"); tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
+
+    public boolean createPreviewed(Player player) {
+        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
+        Location location = targetPlacement(player);
+        if (location == null) return false;
+        spawn(new Table(nextId(), location, Style.CLASSIC, "ROULETTE", false));
+        save();
+        return true;
+    }
 
     public void animate(String id, UUID player, int result, String color, boolean won, double payout, String selection) {
         View view = find(id);
@@ -73,27 +82,38 @@ public final class RouletteTableManager implements Listener {
         clearDynamic(view);
         int generation = ++view.animationGeneration;
         ItemDisplay ball = item(view.table, wheelPoint(view.table, 0, 1.02), Material.SNOWBALL, .18f);
+        boolean spectators = plugin.getConfig().getBoolean("physicalSpectators.roulette", true);
+        boolean reducedMotion = me.cobbleBet.gui.MenuTheme.reducedMotion(plugin);
+        if (!spectators) {
+            ball.setVisibleByDefault(false);
+            Player owner = Bukkit.getPlayer(player);
+            if (owner != null) owner.showEntity(plugin, ball);
+        }
         view.dynamic.add(ball);
         view.status.text(Component.text("NO MORE BETS\nTHE WHEEL IS SPINNING", NamedTextColor.GOLD).decorate(TextDecoration.BOLD));
         new BukkitRunnable() {
             int step;
             @Override public void run() {
                 if (view.animationGeneration != generation || ball.isDead()) { cancel(); return; }
+                if (reducedMotion) step = 44;
                 double progress = step / 44.0;
                 double eased = 1 - Math.pow(1 - Math.min(1, progress), 2.4);
                 double finalAngle = (winningPocket(result, color) / 19.0) * Math.PI * 2;
                 double angle = Math.PI * 10 * eased + finalAngle * eased;
                 ball.teleport(wheelPoint(view.table, angle, 1.02));
-                if (step % 3 == 0) view.table.location.getWorld().playSound(view.table.location, Sound.BLOCK_NOTE_BLOCK_HAT, .25f, .8f + (float) progress);
+                Player owner = Bukkit.getPlayer(player);
+                if (!reducedMotion && owner != null && step % 4 == 0) me.cobbleBet.gui.MenuTheme.sound(plugin, owner, Sound.BLOCK_NOTE_BLOCK_HAT, .3f, 1.3f - (float) progress * .45f);
                 if (step++ < 44) return;
                 cancel();
                 String resultText = result + "  " + color.toUpperCase(Locale.ROOT);
-                view.status.text(Component.text(resultText, rouletteColor(color)).decorate(TextDecoration.BOLD));
+                view.status.text(Component.text(spectators ? "WINNING POCKET\n" + resultText : "Round settled", rouletteColor(color)).decorate(TextDecoration.BOLD));
                 Bukkit.getScheduler().runTaskLater(plugin, () -> {
                     if (view.animationGeneration != generation) return;
                     String payoutText = won ? "YOU WIN  " + format(payout) : "YOU LOST";
-                    view.status.text(Component.text(resultText + "\n" + payoutText, won ? NamedTextColor.GREEN : NamedTextColor.RED).decorate(TextDecoration.BOLD));
-                    view.table.location.getWorld().playSound(view.table.location, won ? Sound.ENTITY_PLAYER_LEVELUP : Sound.BLOCK_NOTE_BLOCK_BASS, .8f, won ? 1.2f : .72f);
+                    if (owner != null) {
+                        owner.sendActionBar(Component.text(resultText + " · " + payoutText, won ? NamedTextColor.GREEN : NamedTextColor.RED));
+                        me.cobbleBet.gui.MenuTheme.sound(plugin, owner, won ? Sound.BLOCK_AMETHYST_BLOCK_CHIME : Sound.BLOCK_NOTE_BLOCK_BASS, .7f, won ? 1.2f : .72f);
+                    }
                 }, 10L);
                 Bukkit.getScheduler().runTaskLater(plugin, () -> {
                     if (view.animationGeneration == generation) { activePlayers.remove(id); reset(view); }
@@ -141,43 +161,70 @@ public final class RouletteTableManager implements Listener {
                 Material.BLACK_CONCRETE, 1.45f, .025f, .34f));
         structure.add(block(table, point(table.location, .98, .925, .12), face,
                 Material.LIME_CONCRETE, 1.45f, .025f, .34f));
-        for (double right : new double[]{.40, .98, 1.56})
-            structure.add(block(table, point(table.location, right, .95, .72), face,
-                    table.style.trim, .035f, .025f, .60f));
-        structure.add(flatLabel(table, point(table.location, .42, .965, .84), face, .16f, "1–12", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, .98, .965, .84), face, .16f, "13–24", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, 1.54, .965, .84), face, .16f, "25–36", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, .42, .965, .46), face, .17f, "RED", NamedTextColor.RED));
-        structure.add(flatLabel(table, point(table.location, .98, .965, .46), face, .17f, "BLACK", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, 1.54, .965, .46), face, .17f, "ZERO", NamedTextColor.GREEN));
+        structure.add(flatLabel(table, point(table.location, .98, .965, -.72), face, .17f, "RED", NamedTextColor.WHITE));
+        structure.add(flatLabel(table, point(table.location, .98, .965, -.30), face, .17f, "BLACK", NamedTextColor.WHITE));
+        structure.add(flatLabel(table, point(table.location, .98, .965, .12), face, .17f, "ZERO", NamedTextColor.DARK_GREEN));
+        structure.add(flatLabel(table, point(table.location, .98, .965, .66), face, .13f, "SNEAK TO PREVIEW", NamedTextColor.GRAY));
 
         TextDisplay title = text(table, point(table.location, 0, .66, 1.70), face, .54f);
         title.text(Component.text(table.name, table.style.accent).decorate(TextDecoration.BOLD)); structure.add(title);
         TextDisplay status = text(table, point(table.location, 0, .38, 1.72), face, .38f); structure.add(status);
+        structure.add(interaction(point(table.location, 0, .25, 0), 4.20f, 1.35f, "open:" + table.id));
         View view = new View(table, title, status, structure); tables.put(table.id, view); reset(view);
     }
 
     private void reset(View view) {
         clearDynamic(view); view.animationGeneration++;
         view.status.text(Component.text("RIGHT CLICK TO PLAY", NamedTextColor.WHITE));
-        view.opener = interaction(point(view.table.location, 0, .25, 0), 4.20f, 1.35f, "open:" + view.table.id);
-        view.dynamic.add(view.opener);
         view.dynamic.add(item(view.table, point(view.table.location, 1.58, .99, 1.02), view.table.style.chipA, .18f));
         view.dynamic.add(item(view.table, point(view.table.location, 1.42, 1.00, .88), view.table.style.chipB, .16f));
         view.dynamic.add(item(view.table, point(view.table.location, .48, .99, 1.04), view.table.style.chipB, .18f));
     }
 
-    @EventHandler public void interact(PlayerInteractEntityEvent event) {
+    public boolean repair(Player player, String id) {
+        View view = available(player, id);
+        if (view == null) return false;
+        PhysicalModelEntityCleaner.removeModel(plugin, view.table.location, "roulette", view.table.id);
+        replace(view, view.table);
+        return true;
+    }
+
+    @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         String value = event.getRightClicked().getPersistentDataContainer().get(key, PersistentDataType.STRING);
         if (value == null || !value.startsWith("open:")) return;
         event.setCancelled(true);
         String id = value.substring(5); View view = find(id); if (view == null) return;
         Player player = event.getPlayer(); UUID active = activePlayers.get(id);
+        if (player.getUniqueId().equals(active)) return;
+        if (!plugin.tableAccess.enter(player, "roulette", id, view.table.location, () -> activePlayers.containsKey(id))) return;
         if (active == null) {
             if (activePlayers.containsValue(player.getUniqueId())) { player.sendMessage("§cYou are already using another Roulette table."); return; }
-            activePlayers.put(id, player.getUniqueId()); plugin.rouletteController.openPhysical(player, id);
-        } else if (!active.equals(player.getUniqueId())) player.sendMessage("§cThis Roulette table is already in use.");
+            activePlayers.put(id, player.getUniqueId()); plugin.rouletteController.openPhysical(player, id, aimedChoice(id, player));
+        } else if (!active.equals(player.getUniqueId())) {
+            boolean watching = plugin.getConfig().getBoolean("physicalSpectators.roulette", true);
+            player.sendActionBar(Component.text(watching ? "Watching the Roulette table · No stake" : "This Roulette table is in use.",
+                    watching ? NamedTextColor.GOLD : NamedTextColor.GRAY));
+        }
+    }
+
+    public String aimedChoice(String id, Player player) {
+        View view = find(id);
+        if (view == null || !view.table.location.getWorld().equals(player.getWorld())) return null;
+        Location eye = player.getEyeLocation(), origin = view.table.location;
+        var gaze = eye.getDirection();
+        if (Math.abs(gaze.getY()) < .01) return null;
+        double distance = (origin.getY() + .95 - eye.getY()) / gaze.getY();
+        if (distance <= 0 || distance > 5) return null;
+        var point = eye.toVector().add(gaze.multiply(distance)).subtract(origin.toVector());
+        double angle = Math.toRadians(origin.getYaw());
+        double right = -Math.cos(angle) * point.getX() - Math.sin(angle) * point.getZ();
+        double forward = Math.sin(angle) * point.getX() - Math.cos(angle) * point.getZ();
+        if (right < .2 || right > 1.75) return null;
+        if (Math.abs(forward + .72) <= .17) return "red";
+        if (Math.abs(forward + .30) <= .17) return "black";
+        if (Math.abs(forward - .12) <= .17) return "green";
+        return null;
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) { UUID player = event.getPlayer().getUniqueId(); for (String id : new ArrayList<>(activePlayers.keySet())) if (player.equals(activePlayers.get(id))) cancel(id, player); }
@@ -194,7 +241,7 @@ public final class RouletteTableManager implements Listener {
     private void display(Display display, Table table) { display.setPersistent(true); display.setViewRange(1.5f); display.setGlowing(table.glowing); PhysicalModelEntityCleaner.mark(plugin, display, "roulette:" + table.id); if (table.glowing) display.setGlowColorOverride(table.style.glow); }
 
     private View available(Player player, String id) { View view = find(id); if (view == null) { player.sendMessage("§cNo Roulette table exists with ID §f" + id + "§c."); return null; } if (activePlayers.containsKey(view.table.id)) { player.sendMessage("§cWait for the active Roulette spin to finish first."); return null; } return view; }
-    private void replace(View old, Table table) { old.remove(); tables.remove(old.table.id); spawn(table); save(); }
+    private void replace(View old, Table table) { plugin.tableAccess.clear("roulette", old.table.id); old.remove(); tables.remove(old.table.id); spawn(table); save(); }
     private View find(String id) { return id == null ? null : tables.get(id.toLowerCase(Locale.ROOT)); }
     private void clearDynamic(View view) { view.animationGeneration++; view.dynamic.forEach(this::removeEntity); view.dynamic.clear(); }
     private void removeEntity(Entity entity) { if (entity != null && !entity.isDead()) entity.remove(); }

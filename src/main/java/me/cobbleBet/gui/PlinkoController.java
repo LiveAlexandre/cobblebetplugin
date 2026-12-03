@@ -21,6 +21,10 @@ import java.text.DecimalFormat;
 import java.util.*;
 
 public final class PlinkoController implements Listener {
+    @EventHandler public void guardDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Holder) event.setCancelled(true);
+    }
+
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0.##");
     private final Main plugin;
     private final Map<UUID, State> states = new HashMap<>();
@@ -35,6 +39,7 @@ public final class PlinkoController implements Listener {
     public void openPhysical(Player player, String boardId) {
         if (!plugin.requireGameEnabled(player, "plinko")) { plugin.plinkoBoardManager.cancel(boardId, player.getUniqueId()); return; }
         physicalBoards.put(player.getUniqueId(), boardId);
+        plugin.tableAccess.bind(player, "plinko", boardId);
         if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.expectPhysicalReveal(player.getUniqueId(), "plinko", 180L);
         if (!request(player, "open", null)) { cancelPhysical(player.getUniqueId()); return; }
         State state = states.computeIfAbsent(player.getUniqueId(), ignored -> new State());
@@ -45,7 +50,7 @@ public final class PlinkoController implements Listener {
     private void openSetup(Player player) {
         State state = states.computeIfAbsent(player.getUniqueId(), ignored -> new State());
         Holder holder = new Holder();
-        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("Plinko", NamedTextColor.DARK_PURPLE));
+        Inventory inventory = Bukkit.createInventory(holder, 54, MenuTheme.title("Plinko"));
         holder.inventory = inventory;
         fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
         inventory.setItem(4, item(Material.SLIME_BALL, "Configure your drop", NamedTextColor.LIGHT_PURPLE, "Choose the options below, then press Drop."));
@@ -67,8 +72,10 @@ public final class PlinkoController implements Listener {
         int[] ballSlots = {38, 39, 40, 41, 42};
         for (int index = 0; index < ballCounts.length; index++) inventory.setItem(ballSlots[index], selected(state.ballCount == ballCounts[index], Material.SNOWBALL, ballCounts[index] + (ballCounts[index] == 1 ? " ball" : " balls"), "Your stake applies to every ball."));
         double total = state.bet * state.ballCount;
-        inventory.setItem(45, item(Material.PAPER, "Drop summary", NamedTextColor.GRAY, MONEY.format(state.bet) + " per ball", state.ballCount + (state.ballCount == 1 ? " ball" : " balls"), "Total stake: " + MONEY.format(total)));
-        inventory.setItem(49, item(Material.SLIME_BLOCK, "Drop " + state.ballCount + (state.ballCount == 1 ? " ball" : " balls"), NamedTextColor.GREEN, "Total stake: " + MONEY.format(total), "Click to start."));
+        plugin.tableAccess.quote(player, "plinko", state.bet, state.rows, state.risk, state.ballCount, "");
+        String[] preview = WagerPreview.lines(plugin, "plinko", state.bet, state.rows, state.risk, state.ballCount, "");
+        inventory.setItem(45, item(Material.PAPER, "Drop preview", NamedTextColor.AQUA, preview));
+        inventory.setItem(49, item(Material.SLIME_BLOCK, "Drop " + state.ballCount + (state.ballCount == 1 ? " ball" : " balls"), NamedTextColor.GREEN, preview));
         inventory.setItem(53, item(Material.BARRIER, "Close", NamedTextColor.RED));
         player.openInventory(inventory);
     }
@@ -80,6 +87,7 @@ public final class PlinkoController implements Listener {
         if (!Double.isFinite(bet) || bet < .1 || bet > 1e12 || Math.abs(bet * 10 - Math.round(bet * 10)) > .001) {
             player.sendMessage(Component.text("Plinko stakes must be at least 0.1 and use one decimal place.", NamedTextColor.RED)); return;
         }
+        if (!plugin.tableAccess.allowWager(player, "plinko", bet * state.ballCount)) return;
         JsonObject data = new JsonObject();
         data.addProperty("bet", bet); data.addProperty("risk", state.risk); data.addProperty("rows", state.rows);
         data.addProperty("ballCount", state.ballCount);
@@ -180,12 +188,12 @@ public final class PlinkoController implements Listener {
     }
 
     private void cancelPhysical(UUID player) { String board = physicalBoards.remove(player); if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.cancelPhysicalReveal(player); if (board != null) plugin.plinkoBoardManager.cancel(board, player); }
-    private void fill(Inventory inventory, Material material) { ItemStack pane = item(material, " ", NamedTextColor.GRAY); for (int slot = 0; slot < inventory.getSize(); slot++) inventory.setItem(slot, pane); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
     private boolean validBet(double value) { return Double.isFinite(value) && value >= .1 && value <= 1e12 && Math.abs(value * 10 - Math.round(value * 10)) <= .001; }
     private ItemStack selectedStake(boolean selected, double amount) { return item(selected ? Material.EMERALD : Material.GOLD_INGOT, MONEY.format(amount), selected ? NamedTextColor.GREEN : NamedTextColor.GOLD, selected ? "Selected stake per ball" : "Click to select this stake."); }
     private ItemStack selectedRisk(boolean selected, Material material, String name, String lore) { return item(selected ? Material.NETHER_STAR : material, name, selected ? NamedTextColor.GREEN : NamedTextColor.WHITE, selected ? "Selected" : lore); }
     private ItemStack selected(boolean selected, Material material, String name, String lore) { return item(selected ? Material.LIME_DYE : material, name, selected ? NamedTextColor.GREEN : NamedTextColor.WHITE, selected ? "Selected" : lore); }
-    private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { ItemStack stack = new ItemStack(material); ItemMeta meta = stack.getItemMeta(); meta.displayName(Component.text(name, color).decoration(TextDecoration.ITALIC, false)); if (lore.length > 0) meta.lore(Arrays.stream(lore).map(line -> Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)).toList()); stack.setItemMeta(meta); return stack; }
+    private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
     private static final class State { String risk = "medium"; int rows = 12, ballCount = 1; boolean pending; int requestSequence; double balance, bet = 50; }
     private static final class Holder implements InventoryHolder { Inventory inventory; @Override public @NotNull Inventory getInventory() { return inventory; } }
 }

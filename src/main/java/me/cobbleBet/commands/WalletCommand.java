@@ -39,6 +39,7 @@ public class WalletCommand implements CommandExecutor, TabCompleter {
         switch (args[0].toLowerCase()) {
 
             case "help" -> sendHelp(player);
+            case "history" -> Main.getInstance().walletReceipts.open(player);
             case "balance", "bal" -> sendBalance(player);
             case "withdraw" -> handleWithdraw(player, args);
             case "deposit" -> handleDeposit(player, args);
@@ -288,7 +289,7 @@ public class WalletCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
 
         if (args.length == 1) {
-            List<String> options = new ArrayList<>(List.of("balance", "deposit", "withdraw", "link", "help"));
+            List<String> options = new ArrayList<>(List.of("balance", "deposit", "withdraw", "history", "link", "help"));
             if (!Main.isPermissionRequired("walletAdmin") || sender.hasPermission("cobblebet.wallet.admin")) options.add("set");
             return options;
         }

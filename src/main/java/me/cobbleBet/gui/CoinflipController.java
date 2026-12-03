@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import me.cobbleBet.Main;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
@@ -32,12 +33,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class CoinflipController implements Listener {
     private static final int[] LISTING_SLOTS = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34};
-    private static final int[] CIRCLE_SLOTS = {12,13,14,24,33,42,50,49,48,38,29,20};
+    private static final int[] CIRCLE_SLOTS = {12,13,14,24,33,41,40,39,29,20};
     private static final int[] REEL_SLOTS = {19,20,21,22,23,24,25};
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0.##");
     private final Main plugin;
     private final List<Listing> listings = new CopyOnWriteArrayList<>();
     private final Map<UUID, View> openViews = new HashMap<>();
+    private final Map<UUID, Rematch> invitations = new HashMap<>();
+    private final Set<String> invitedRounds = new HashSet<>();
     private String currency = "Coins";
     private double maximumAmount = 1_000_000_000_000D;
 
@@ -79,15 +82,21 @@ public final class CoinflipController implements Listener {
         renderLobby(player, page);
     }
 
+    public void openAt(Player player, String id) {
+        plugin.tableAccess.bind(player, "coinflip", id);
+        openLobby(player, 0);
+    }
+
     private void renderLobby(Player player, int requestedPage) {
         int pages = Math.max(1, (int)Math.ceil(listings.size() / (double)LISTING_SLOTS.length));
         int page = Math.max(0, Math.min(requestedPage, pages - 1));
         MenuHolder holder = new MenuHolder(Kind.LOBBY, page, null, false);
-        Inventory inv = Bukkit.createInventory(holder, 45, Component.text("Coinflip Lobby", NamedTextColor.DARK_AQUA)); holder.inventory = inv;
+        Inventory inv = Bukkit.createInventory(holder, 45, MenuTheme.title("Coinflip Lobby")); holder.inventory = inv;
         fill(inv, Material.GRAY_STAINED_GLASS_PANE);
         int start = page * LISTING_SLOTS.length;
         for (int i = 0; i < LISTING_SLOTS.length && start + i < listings.size(); i++) {
             Listing listing = listings.get(start + i);
+            holder.visibleListings.put(LISTING_SLOTS[i], listing.id);
             inv.setItem(LISTING_SLOTS[i], listingItem(player, listing));
         }
         if (listings.isEmpty()) inv.setItem(22, item(Material.CLOCK, "No open Coinflips", NamedTextColor.GRAY,
@@ -105,12 +114,12 @@ public final class CoinflipController implements Listener {
     public void openCreateMenu(Player player) {
         if (!plugin.requireGameEnabled(player, "coinflip")) return;
         MenuHolder holder = new MenuHolder(Kind.CREATE, 0, null, false);
-        Inventory inv = Bukkit.createInventory(holder, 27, Component.text("Create a Coinflip", NamedTextColor.DARK_GREEN)); holder.inventory = inv;
+        Inventory inv = Bukkit.createInventory(holder, 27, MenuTheme.title("Create a Coinflip")); holder.inventory = inv;
         fill(inv, Material.BLACK_STAINED_GLASS_PANE);
         double[] values = {10, 50, 100, 500, 1000};
         int[] slots = {10,11,12,13,14};
         for (int i=0;i<values.length;i++) inv.setItem(slots[i], item(Material.GOLD_NUGGET, money(values[i]), NamedTextColor.GOLD,
-                "Click to list this stake."));
+                WagerPreview.lines(plugin, "coinflip", values[i], 12, "medium", 1, "")));
         inv.setItem(16, item(Material.NAME_TAG, "Custom amount", NamedTextColor.AQUA,
                 "Type any amount in chat.", "Maximum: " + money(maximumAmount)));
         inv.setItem(22, item(Material.ARROW, "Back to lobby", NamedTextColor.GRAY));
@@ -134,7 +143,7 @@ public final class CoinflipController implements Listener {
         Listing listing = listings.stream().filter(row -> row.id.equals(id)).findFirst().orElse(null);
         if (listing == null) { player.sendMessage(Component.text("That Coinflip is no longer open.", NamedTextColor.RED)); requestLobby(); return; }
         MenuHolder holder = new MenuHolder(Kind.CONFIRM, 0, id, cancel);
-        Inventory inv = Bukkit.createInventory(holder, 27, Component.text(cancel ? "Cancel Coinflip?" : "Match Coinflip?", NamedTextColor.GOLD)); holder.inventory = inv;
+        Inventory inv = Bukkit.createInventory(holder, 27, MenuTheme.title(cancel ? "Cancel Coinflip?" : "Match Coinflip?")); holder.inventory = inv;
         fill(inv, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(13, listingItem(player, listing));
         inv.setItem(11, item(Material.LIME_CONCRETE, cancel ? "Cancel and refund" : "Match for " + money(listing.amount), NamedTextColor.GREEN,
@@ -147,6 +156,11 @@ public final class CoinflipController implements Listener {
 
     private void send(Player player, String action, String id, double amount) {
         if (!action.equals("cancel") && !plugin.requireGameEnabled(player, "coinflip")) return;
+        if (!action.equals("cancel")) {
+            double stake = action.equals("create") ? amount : listings.stream().filter(listing -> listing.id.equals(id)).mapToDouble(Listing::amount).findFirst().orElse(0);
+            if (stake <= 0 || !plugin.tableAccess.allowWager(player, "coinflip", stake)) return;
+            plugin.tableAccess.quote(player, "coinflip", stake, 12, "medium", 1, "");
+        }
         if (plugin.cobbleSocketClient == null || !plugin.cobbleSocketClient.isApproved()) {
             player.sendMessage(Component.text("CobbleBet is reconnecting. Try again shortly.", NamedTextColor.RED)); return;
         }
@@ -179,8 +193,8 @@ public final class CoinflipController implements Listener {
             if (slot == 36) openCreateMenu(player); else if (slot == 40) openLobby(player, holder.page); else if (slot == 44) player.closeInventory();
             else if (slot == 39 && holder.page > 0) renderLobby(player, holder.page - 1); else if (slot == 41) renderLobby(player, holder.page + 1);
             else {
-                int index = indexOfSlot(slot); if (index < 0) return; int absolute = holder.page * LISTING_SLOTS.length + index;
-                if (absolute < listings.size()) { Listing listing = listings.get(absolute); confirm(player, listing.id, listing.isMine(player)); }
+                String id = holder.visibleListings.get(slot);
+                listings.stream().filter(listing -> listing.id.equals(id)).findFirst().ifPresent(listing -> confirm(player, listing.id, listing.isMine(player)));
             }
         } else if (holder.kind == Kind.CREATE) {
             if (slot >= 10 && slot <= 14) { double[] values={10,50,100,500,1000}; create(player, String.valueOf(values[slot-10])); }
@@ -188,8 +202,77 @@ public final class CoinflipController implements Listener {
         } else if (holder.kind == Kind.CONFIRM) {
             if (slot == 11) send(player, holder.cancel ? "cancel" : "join", holder.id, -1);
             else if (slot == 15) openLobby(player, 0);
-        } else if (holder.kind == Kind.REVEAL && slot == 49) {
-            openLobby(player, 0);
+        } else if (holder.kind == Kind.REVEAL && holder.finished) {
+            if (slot == 49) Bukkit.getScheduler().runTask(plugin, () -> openLobby(player, 0));
+            if (slot == 51 && holder.rematch != null) {
+                invite(player, holder.rematch);
+                holder.rematch = null;
+                holder.inventory.setItem(51, null);
+            }
+        }
+    }
+
+    @EventHandler public void drag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof MenuHolder) event.setCancelled(true);
+    }
+
+    private void invite(Player player, Rematch rematch) {
+        Player opponent = Bukkit.getPlayer(rematch.opponent);
+        if (!plugin.requireGameEnabled(player, "coinflip") || opponent == null || rematch.until < System.currentTimeMillis()) {
+            player.sendMessage(Component.text("That rematch has expired or your opponent is offline.", NamedTextColor.RED));
+            return;
+        }
+        if (invitations.containsKey(opponent.getUniqueId()) || !invitedRounds.add(rematch.round)) {
+            player.sendMessage(Component.text("There is already a rematch invitation.", NamedTextColor.GRAY));
+            return;
+        }
+        Rematch invite = new Rematch(rematch.round, player.getUniqueId(), rematch.stake, rematch.until);
+        invitations.put(opponent.getUniqueId(), invite);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            invitations.remove(opponent.getUniqueId(), invite);
+            invitedRounds.remove(rematch.round);
+        }, 1200L);
+        player.sendMessage(Component.text("Rematch invitation sent to " + opponent.getName() + ".", NamedTextColor.GOLD));
+        opponent.sendMessage(Component.text(player.getName() + " invited you to a rematch for " + money(invite.stake) + ". ", NamedTextColor.GOLD)
+                .append(Component.text("[Accept]", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand("/coinflip rematch " + invite.round)))
+                .append(Component.text("  [Decline]", NamedTextColor.GRAY).clickEvent(ClickEvent.runCommand("/coinflip decline " + invite.round))));
+    }
+
+    public void answerRematch(Player player, String round, boolean accept) {
+        Rematch invite = invitations.get(player.getUniqueId());
+        if (invite == null || !invite.round.equals(round) || invite.until < System.currentTimeMillis()) {
+            player.sendMessage(Component.text("That invitation has expired.", NamedTextColor.GRAY));
+            return;
+        }
+        invitations.remove(player.getUniqueId(), invite);
+        Player opponent = Bukkit.getPlayer(invite.opponent);
+        if (!accept) {
+            if (opponent != null) opponent.sendMessage(Component.text(player.getName() + " declined the rematch.", NamedTextColor.GRAY));
+            player.sendMessage(Component.text("Rematch declined.", NamedTextColor.GRAY));
+            return;
+        }
+        if (opponent == null || !plugin.requireGameEnabled(player, "coinflip") || !plugin.requireGameEnabled(opponent, "coinflip")
+                || Main.isPermissionRequired("gamble") && !opponent.hasPermission("cobblebet.gamble")
+                || !plugin.tableAccess.allowWager(player, "coinflip", invite.stake)
+                || !plugin.tableAccess.allowWager(opponent, "coinflip", invite.stake)
+                || plugin.cobbleSocketClient == null || !plugin.cobbleSocketClient.isApproved()) {
+            player.sendMessage(Component.text("The rematch is unavailable right now.", NamedTextColor.RED));
+            return;
+        }
+        JsonObject request = new JsonObject();
+        request.addProperty("type", "coinflipAction");
+        request.addProperty("action", "rematch");
+        request.addProperty("id", invite.round);
+        request.addProperty("playerUUID", player.getUniqueId().toString());
+        request.addProperty("playerName", player.getName());
+        request.addProperty("opponentUUID", opponent.getUniqueId().toString());
+        request.addProperty("opponentName", opponent.getName());
+        request.addProperty("amount", invite.stake);
+        try {
+            plugin.cobbleSocketClient.send(request.toString());
+            player.sendActionBar(Component.text("Checking both wallets…", NamedTextColor.GOLD));
+        } catch (RuntimeException error) {
+            player.sendMessage(Component.text("The rematch could not be sent.", NamedTextColor.RED));
         }
     }
 
@@ -210,14 +293,21 @@ public final class CoinflipController implements Listener {
         });
     }
 
-    public void reveal(Player player, boolean won, double amount, String opponent) {
+    public void reveal(Player player, boolean won, double amount, String opponent, UUID opponentId, double stake, String round) {
         boolean circle = !"reel".equalsIgnoreCase(plugin.getConfig().getString("websiteCustomization.gameRules.coinflip.spinStyle", "circle"));
         int[] track = circle ? CIRCLE_SLOTS : REEL_SLOTS;
         int winnerIndex = 3;
         MenuHolder holder = new MenuHolder(Kind.REVEAL, 0, null, false);
-        Inventory inv = Bukkit.createInventory(holder, 54, Component.text("Coinflip", NamedTextColor.GOLD)); holder.inventory=inv;
-        fill(inv, Material.BLACK_STAINED_GLASS_PANE);
-        OfflinePlayer self = player; OfflinePlayer other = Bukkit.getOfflinePlayer(opponent);
+        Inventory inv = Bukkit.createInventory(holder, 54, MenuTheme.title("Coinflip · Reveal")); holder.inventory=inv;
+        fill(inv, Material.YELLOW_STAINED_GLASS_PANE);
+        OfflinePlayer self = player; OfflinePlayer other = opponentId == null ? Bukkit.getOfflinePlayer(opponent) : Bukkit.getOfflinePlayer(opponentId);
+        ItemStack selfHead = head(self, player.getName(), NamedTextColor.WHITE);
+        ItemStack otherHead = head(other, opponent, NamedTextColor.WHITE);
+        if (opponentId != null && stake > 0 && round.matches("[a-f0-9-]{12,40}")) {
+            holder.rematch = new Rematch(round, opponentId, stake, System.currentTimeMillis() + 60_000);
+        }
+        if (!round.isBlank()) plugin.coinflipBoardManager.revealNearby(player, round, opponent, won);
+        inv.setItem(4, item(Material.CLOCK, "Revealing winner", NamedTextColor.GOLD, player.getName() + " vs " + opponent));
         if (circle) {
             inv.setItem(23, item(Material.GOLD_INGOT, "WINNER  →", NamedTextColor.GOLD));
         } else {
@@ -231,11 +321,13 @@ public final class CoinflipController implements Listener {
                 if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != holder) { cancel(); return; }
                 tick++; if (tick < next) return;
                 step++;
-                for (int i=0;i<track.length;i++) inv.setItem(track[i], head((i + step) % 2 == 0 ? self : other,
-                        (i + step) % 2 == 0 ? player.getName() : opponent, NamedTextColor.WHITE));
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, .35f, 1.1f + Math.min(.7f, step*.025f));
-                next = tick + (step < 12 ? 2 : step < 20 ? 4 : 7);
-                if (step >= 25) {
+                if (MenuTheme.reducedMotion(plugin)) step = 18;
+                if (step < 18) {
+                    for (int i=0;i<track.length;i++) inv.setItem(track[i], (i + step) % 2 == 0 ? selfHead : otherHead);
+                    MenuTheme.sound(plugin, player, Sound.BLOCK_NOTE_BLOCK_HAT, .32f, 1.3f - step * .024f);
+                    next = tick + (step < 9 ? 2 : step < 14 ? 3 : 5);
+                }
+                if (step >= 18) {
                     OfflinePlayer winner = won ? self : other, loser = won ? other : self;
                     String winnerName = won ? player.getName() : opponent, loserName = won ? opponent : player.getName();
                     for (int i=0;i<track.length;i++) {
@@ -252,7 +344,10 @@ public final class CoinflipController implements Listener {
                     inv.setItem(49, item(won ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK,
                             won ? "You won • payout " + money(amount) : "You lost • stake " + money(amount), won ? NamedTextColor.GREEN : NamedTextColor.RED,
                             "Opponent: " + opponent, "Click to return."));
-                    player.playSound(player.getLocation(), won ? Sound.ENTITY_PLAYER_LEVELUP : Sound.BLOCK_NOTE_BLOCK_BASS, .8f, won ? 1.2f : .7f);
+                    inv.setItem(4, item(Material.GOLD_INGOT, winnerName + " wins", NamedTextColor.GOLD));
+                    if (holder.rematch != null) inv.setItem(51, item(Material.REPEATER, "Rematch", NamedTextColor.AQUA, "Same opponent and stake", "Both players must agree."));
+                    holder.finished = true;
+                    MenuTheme.sound(plugin, player, won ? Sound.BLOCK_AMETHYST_BLOCK_CHIME : Sound.BLOCK_NOTE_BLOCK_BASS, .8f, won ? 1.2f : .7f);
                     cancel();
                 }
             }
@@ -271,8 +366,8 @@ public final class CoinflipController implements Listener {
         head.setItemMeta(meta); return head;
     }
     private ItemStack head(OfflinePlayer owner, String name, NamedTextColor color) { ItemStack stack=new ItemStack(Material.PLAYER_HEAD); SkullMeta meta=(SkullMeta)stack.getItemMeta(); meta.setOwningPlayer(owner); meta.displayName(Component.text(name,color).decoration(TextDecoration.ITALIC,false)); stack.setItemMeta(meta); return stack; }
-    private ItemStack item(Material material,String name,NamedTextColor color,String... lore){ItemStack stack=new ItemStack(material);ItemMeta meta=stack.getItemMeta();meta.displayName(Component.text(name,color).decoration(TextDecoration.ITALIC,false));if(lore.length>0)meta.lore(Arrays.stream(lore).map(s->Component.text(s,NamedTextColor.GRAY).decoration(TextDecoration.ITALIC,false)).toList());stack.setItemMeta(meta);return stack;}
-    private void fill(Inventory inventory,Material material){ItemStack pane=item(material," ",NamedTextColor.GRAY);for(int i=0;i<inventory.getSize();i++)inventory.setItem(i,pane);}
+    private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
     private int indexOfSlot(int slot){for(int i=0;i<LISTING_SLOTS.length;i++)if(LISTING_SLOTS[i]==slot)return i;return -1;}
     private String money(double amount){return MONEY.format(amount)+" "+currency;}
     public List<Listing> getListings(){return List.copyOf(listings);}
@@ -280,5 +375,6 @@ public final class CoinflipController implements Listener {
     public record Listing(String id,String creatorName,String creatorUUID,double amount,double payout,long createdAt){public boolean isMine(Player player){return player.getUniqueId().toString().equalsIgnoreCase(creatorUUID);}}
     private enum Kind { LOBBY, CREATE, CONFIRM, REVEAL }
     private record View(Kind kind,int page){}
-    private static final class MenuHolder implements InventoryHolder { final Kind kind;final int page;final String id;final boolean cancel;Inventory inventory;MenuHolder(Kind kind,int page,String id,boolean cancel){this.kind=kind;this.page=page;this.id=id;this.cancel=cancel;}@Override public @NotNull Inventory getInventory(){return inventory;}}
+    private record Rematch(String round, UUID opponent, double stake, long until) {}
+    private static final class MenuHolder implements InventoryHolder { final Kind kind;final int page;final String id;final boolean cancel;final Map<Integer,String> visibleListings=new HashMap<>();Inventory inventory;boolean finished;Rematch rematch;MenuHolder(Kind kind,int page,String id,boolean cancel){this.kind=kind;this.page=page;this.id=id;this.cancel=cancel;}@Override public @NotNull Inventory getInventory(){return inventory;}}
 }

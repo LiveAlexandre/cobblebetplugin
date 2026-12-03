@@ -137,11 +137,16 @@ public class EconomyManager {
     }
 
     public boolean setBalance(OfflinePlayer player, double amount) {
+        return setBalance(player, amount, "Wallet adjustment", "");
+    }
 
-        if (amount < 0)
+    public boolean setBalance(OfflinePlayer player, double amount, String reason, String transactionId) {
+
+        if (!Double.isFinite(amount) || amount < 0)
             return false;
 
         PlayerWallet wallet = wallet(player);
+        double before = wallet.getBalance();
 
         if (Main.economyType.equalsIgnoreCase("vault")) {
             wallet.setCurrency(amount);
@@ -151,8 +156,13 @@ public class EconomyManager {
             plugin.getLogger().info("ECO: set " + player.getName() + "'s " + Main.economyItem.name() + " balance to: " + amount);
         }
 
+        receipt(player, reason, before, wallet.getBalance(), transactionId);
         sendBalanceToServer(player, wallet.getBalance());
         return true;
+    }
+
+    private void receipt(OfflinePlayer player, String reason, double before, double after, String id) {
+        if (plugin instanceof Main main && main.walletReceipts != null) main.walletReceipts.record(player.getUniqueId(), reason, before, after, id);
     }
 
     // ==================================
@@ -161,7 +171,7 @@ public class EconomyManager {
 
     public boolean deposit(Player player, double amount) {
 
-        if (amount <= 0 || getBalance(player) + amount > Main.maximumBalance)
+        if (!Double.isFinite(amount) || amount <= 0 || getBalance(player) + amount > Main.maximumBalance)
             return false;
 
         PlayerWallet wallet = wallet(player);
@@ -177,7 +187,9 @@ public class EconomyManager {
             EconomyResponse response = vaultEconomy.withdrawPlayer(player, amount);
             if (!response.transactionSuccess()) return false;
 
+            double before = wallet.getBalance();
             wallet.addCurrency(amount);
+            receipt(player, "Deposit", before, wallet.getBalance(), "");
             sendBalanceToServer(player, wallet.getBalance());
             return true;
         }
@@ -188,7 +200,9 @@ public class EconomyManager {
         if (!removeFromInventory(player, Main.economyItem, itemAmount))
             return false;
 
+        double before = wallet.getBalance();
         wallet.addCurrency(itemAmount);
+        receipt(player, "Deposit", before, wallet.getBalance(), "");
         sendBalanceToServer(player, wallet.getBalance());
         return true;
     }
@@ -248,7 +262,11 @@ public class EconomyManager {
             if (item.getAmount() <= 0) contents[slot] = null;
         }
         player.getEnderChest().setContents(contents);
-        PlayerWallet wallet = wallet(player); wallet.addCurrency(needed); sendBalanceToServer(player, wallet.getBalance());
+        PlayerWallet wallet = wallet(player);
+        double before = wallet.getBalance();
+        wallet.addCurrency(needed);
+        receipt(player, "Ender chest deposit", before, wallet.getBalance(), "");
+        sendBalanceToServer(player, wallet.getBalance());
         return true;
     }
 
@@ -258,7 +276,7 @@ public class EconomyManager {
 
     public boolean withdraw(Player player, double amount) {
 
-        if (amount <= 0)
+        if (!Double.isFinite(amount) || amount <= 0)
             return false;
 
         PlayerWallet wallet = wallet(player);
@@ -271,9 +289,10 @@ public class EconomyManager {
             if (vaultEconomy == null)
                 return false;
 
+            if (!vaultEconomy.depositPlayer(player, amount).transactionSuccess()) return false;
+            double before = wallet.getBalance();
             wallet.removeCurrency(amount);
-
-            vaultEconomy.depositPlayer(player, amount);
+            receipt(player, "Withdrawal", before, wallet.getBalance(), "");
             sendBalanceToServer(player, wallet.getBalance());
             return true;
         }
@@ -281,9 +300,11 @@ public class EconomyManager {
         if (amount != Math.floor(amount)) return false;
         int itemAmount = (int) amount;
 
+        double before = wallet.getBalance();
         wallet.removeCurrency(itemAmount);
 
         giveItem(player, Main.economyItem, itemAmount);
+        receipt(player, "Withdrawal", before, wallet.getBalance(), "");
 
         sendBalanceToServer(player, wallet.getBalance());
         return true;

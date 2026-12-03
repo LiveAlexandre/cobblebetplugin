@@ -31,6 +31,14 @@ public final class PluginRuntime {
 
     public static EconomyManager initialize(Main plugin) {
         EconomyManager economyManager = new EconomyManager(plugin);
+        plugin.walletReceipts = new me.cobbleBet.gui.WalletReceipts(plugin);
+        plugin.luckyCache = new me.cobbleBet.events.LuckyCache(plugin);
+        register(plugin, plugin.walletReceipts);
+        register(plugin, plugin.luckyCache);
+        plugin.tableAccess = new me.cobbleBet.gui.TableAccess(plugin);
+        plugin.modelEditor = new me.cobbleBet.gui.ModelEditor(plugin);
+        register(plugin, plugin.tableAccess);
+        register(plugin, plugin.modelEditor);
         plugin.gamblingIndicatorManager = new GamblingIndicatorManager(plugin);
         plugin.menuController = new CobbleMenuController(plugin);
         plugin.coinflipController = new CoinflipController(plugin);
@@ -71,6 +79,8 @@ public final class PluginRuntime {
     }
 
     public static void shutdown(Main plugin) {
+        if (plugin.walletReceipts != null) plugin.walletReceipts.close();
+        if (plugin.luckyCache != null) plugin.luckyCache.stop();
         WanderingGamblerService.stopAll();
         if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.clearAll();
         if (plugin.coinflipBoardManager != null) plugin.coinflipBoardManager.clearAll();

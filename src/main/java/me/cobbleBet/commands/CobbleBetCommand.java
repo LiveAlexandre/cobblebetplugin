@@ -33,6 +33,10 @@ public class CobbleBetCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        if (args.length == 2 && args[0].equalsIgnoreCase("queue") && args[1].equalsIgnoreCase("leave") && sender instanceof Player player) {
+            Main.getInstance().tableAccess.leave(player);
+            return true;
+        }
         if (Main.isPermissionRequired("admin") && !sender.hasPermission("cobblebet.admin")) {
             sender.sendMessage("§cYou don't have permission to use this command.");
             return true;
@@ -44,6 +48,27 @@ public class CobbleBetCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        if (args[0].equalsIgnoreCase("table")) {
+            if (sender instanceof Player player && player.hasPermission("cobblebet.admin")) Main.getInstance().tableAccess.configure(player, args);
+            else sender.sendMessage("§cTable rules require in-game owner permissions.");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("preview")) {
+            if (sender instanceof Player player && player.hasPermission("cobblebet.admin") && args.length == 2) Main.getInstance().modelEditor.previewNew(player, args[1]);
+            else sender.sendMessage("§e/cobble preview <coinflip|blackjack|mines|plinko|roulette>");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("cache")) {
+            if (sender instanceof Player player && player.hasPermission("cobblebet.admin")) Main.getInstance().luckyCache.command(player, args);
+            else sender.sendMessage("§cThe Lucky Cache requires in-game owner permissions.");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("model")) {
+            if (!(sender instanceof Player player) || !player.hasPermission("cobblebet.admin")) sender.sendMessage("§cThe model editor requires in-game owner permissions.");
+            else if (args.length != 3) sender.sendMessage("§e/cobble model <coinflip|blackjack|mines|plinko|roulette> <id>");
+            else me.cobbleBet.gui.ModelEditor.open(Main.getInstance(), player, args[1].toLowerCase(java.util.Locale.ROOT), args[2]);
+            return true;
+        }
         if (args[0].equalsIgnoreCase("stats") || args[0].equalsIgnoreCase("health")) {
             if (!(sender instanceof Player player)) { sender.sendMessage("§cThis menu is available in-game."); return true; }
             if (args[0].equalsIgnoreCase("health")) Main.getInstance().menuController.openHealth(player);
@@ -202,7 +227,14 @@ public class CobbleBetCommand implements CommandExecutor, TabCompleter {
             completions.add("panel");
             completions.add("key");
             completions.add("game");
+            completions.add("model");
+            completions.add("cache");
+            completions.addAll(List.of("table", "preview", "queue"));
         }
+        if (args.length == 2 && args[0].equalsIgnoreCase("cache")) completions.addAll(List.of("set", "start", "stop"));
+        if (args.length == 2 && args[0].equalsIgnoreCase("model")) completions.addAll(List.of("coinflip","mines","blackjack","plinko","roulette"));
+        if (args.length == 2 && (args[0].equalsIgnoreCase("table") || args[0].equalsIgnoreCase("preview"))) completions.addAll(List.of("coinflip","blackjack","mines","plinko","roulette"));
+        if (args.length == 4 && args[0].equalsIgnoreCase("table")) completions.addAll(List.of("public","vip","practice"));
         if (args.length == 2 && (args[0].equalsIgnoreCase("game") || args[0].equalsIgnoreCase("games"))) completions.addAll(List.of("coinflip","mines","blackjack","plinko","roulette"));
         if (args.length == 3 && args[1].equalsIgnoreCase("coinflip")) { completions.add("create"); completions.addAll(Main.getInstance().coinflipBoardManager.summaries().stream().map(me.cobbleBet.visuals.CoinflipBoardManager.BoardSummary::id).toList()); }
         if (args.length == 3 && args[1].equalsIgnoreCase("blackjack")) { completions.add("create"); completions.addAll(Main.getInstance().blackjackTableManager.summaries().stream().map(me.cobbleBet.visuals.BlackjackTableManager.TableSummary::id).toList()); }

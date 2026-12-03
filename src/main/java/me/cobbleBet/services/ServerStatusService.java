@@ -1,5 +1,6 @@
 package me.cobbleBet.services;
 
+import com.sun.management.OperatingSystemMXBean;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import me.cobbleBet.Main;
@@ -9,6 +10,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.io.File;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.util.Base64;
 
@@ -40,6 +42,16 @@ public final class ServerStatusService {
         status.addProperty("protocolVersion", 2);
         status.addProperty("serverUptimeMillis", System.currentTimeMillis() - plugin.getStartedAt());
         status.addProperty("tps", Math.min(20.0, Bukkit.getTPS()[0]));
+        JsonObject health = new JsonObject();
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os) {
+            double load = os.getProcessCpuLoad();
+            if (load >= 0) health.addProperty("cpuPercent", load * 100);
+        }
+        Bukkit.getOnlinePlayers().stream().mapToInt(Player::getPing).average()
+                .ifPresent(ping -> health.addProperty("pingMs", ping));
+        health.addProperty("chunks", Bukkit.getWorlds().stream().mapToInt(world -> world.getLoadedChunks().length).sum());
+        health.addProperty("entities", Bukkit.getWorlds().stream().mapToInt(world -> world.getEntityCount()).sum());
+        status.add("ownerHealth", health);
 
         Runtime runtime = Runtime.getRuntime();
         status.addProperty("memoryUsedMb", (runtime.totalMemory() - runtime.freeMemory()) / 1048576.0);

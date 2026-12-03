@@ -46,6 +46,51 @@ public final class SocketOwnerConsoleListener extends SocketMessageListener {
                 case "ownerConsoleCommand" -> {
                     String command = text(json, "command", 256).replaceFirst("^/+", "");
                     if (command.isBlank()) throw new IllegalArgumentException("Enter a command first.");
+                    if (command.matches("(?i)(?:bukkit:)?help")) {
+                        ConsoleCommandSender console = Bukkit.getConsoleSender();
+                        JsonArray commands = new JsonArray();
+                        Bukkit.getHelpMap().getHelpTopics().stream()
+                                .filter(topic -> topic.getName().startsWith("/") && topic.canSee(console))
+                                .sorted(java.util.Comparator.comparing(org.bukkit.help.HelpTopic::getName, String.CASE_INSENSITIVE_ORDER))
+                                .limit(200)
+                                .forEach(topic -> {
+                                    JsonObject entry = new JsonObject();
+                                    entry.addProperty("name", topic.getName());
+                                    entry.addProperty("description", org.bukkit.ChatColor.stripColor(topic.getShortText()));
+                                    commands.add(entry);
+                                });
+                        if (!commands.isEmpty()) {
+                            String output = "Available command topics: " + commands.size() + ". Use /help <command> for details.";
+                            result.add("commands", commands);
+                            result.addProperty("success", true);
+                            result.addProperty("output", output);
+                            result.addProperty("message", output);
+                            if (Main.getInstance().getConsoleLogService() != null) {
+                                Main.getInstance().getConsoleLogService().record("info", "Command /help", output);
+                            }
+                            break;
+                        }
+                    }
+                    if (command.matches("(?i)(?:(?:minecraft|bukkit):)?(?:list|playerlist)")) {
+                        JsonArray players = new JsonArray();
+                        List<String> names = Bukkit.getOnlinePlayers().stream().map(player -> {
+                            JsonObject entry = new JsonObject();
+                            entry.addProperty("uuid", player.getUniqueId().toString());
+                            entry.addProperty("name", player.getName());
+                            players.add(entry);
+                            return player.getName();
+                        }).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+                        String output = names.size() + " / " + Bukkit.getMaxPlayers() + " online";
+                        if (!names.isEmpty()) output += "\n" + String.join(", ", names);
+                        result.add("players", players);
+                        result.addProperty("success", true);
+                        result.addProperty("output", output);
+                        result.addProperty("message", output);
+                        if (Main.getInstance().getConsoleLogService() != null) {
+                            Main.getInstance().getConsoleLogService().record("info", "Command /" + command, output);
+                        }
+                        break;
+                    }
                     String dispatchedCommand = command.replaceFirst("(?i)^playerlist(?=\\s|$)", "list");
                     CapturingConsoleSender sender = new CapturingConsoleSender(Bukkit.getConsoleSender());
                     boolean accepted = Bukkit.dispatchCommand(sender, dispatchedCommand);

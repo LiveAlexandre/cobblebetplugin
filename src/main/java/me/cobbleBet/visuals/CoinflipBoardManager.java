@@ -2,6 +2,7 @@ package me.cobbleBet.visuals;
 
 import me.cobbleBet.Main;
 import me.cobbleBet.gui.CoinflipController;
+import me.cobbleBet.gui.MenuTheme;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -65,12 +66,14 @@ public final class CoinflipBoardManager implements Listener {
 
     public boolean moveHere(Player player, String id) {
         BoardView view = find(id); if (view == null) return missing(player, id);
+        if (!editable(player, view)) return false;
         respawn(view, new Board(view.board.id, placement(player), view.board.style, view.board.name));
         player.sendMessage("§aMoved board §f" + view.board.id + " §ato your position."); return true;
     }
 
     public boolean moveThere(Player player, String id) {
         BoardView view = find(id); if (view == null) return missing(player, id);
+        if (!editable(player, view)) return false;
         Location location = targetPlacement(player); if (location == null) { player.sendMessage("§cLook at a block within 30 blocks."); return false; }
         respawn(view, new Board(view.board.id, location, view.board.style, view.board.name));
         player.sendMessage("§aMoved board §f" + view.board.id + " §ato the targeted block."); return true;
@@ -78,6 +81,7 @@ public final class CoinflipBoardManager implements Listener {
 
     public boolean rotateByDegrees(Player player, String id, float degrees) {
         BoardView view = find(id); if (view == null) return missing(player, id);
+        if (!editable(player, view)) return false;
         Location location = view.board.location.clone();
         location.setYaw(Math.round((location.getYaw() + degrees) / 22.5f) * 22.5f);
         respawn(view, new Board(view.board.id, location, view.board.style, view.board.name));
@@ -116,7 +120,16 @@ public final class CoinflipBoardManager implements Listener {
     public Set<String> styles(){return PremiumModels.styles("street", "royal", "copper");}
     public List<BoardSummary> summaries(){return boards.values().stream().map(view->view.board.summary()).toList();}
     public BoardSummary summary(String id){BoardView view=find(id);return view==null?null:view.board.summary();}
-    public void clearAll(){clearEntities();boards.clear();}
+    public void clearAll() { plugin.tableAccess.clearGame("coinflip");clearEntities();boards.clear();}
+
+    public boolean createPreviewed(Player player) {
+        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
+        Location location = targetPlacement(player);
+        if (location == null) return false;
+        spawn(new Board(nextId(), location, Style.CLASSIC, "COINFLIP"));
+        save();
+        return true;
+    }
 
     private void respawn(BoardView old,Board replacement){old.remove();boards.remove(old.board.id);spawn(replacement);save();}
     private boolean missing(Player player,String id){player.sendMessage("§cNo Coinflip board exists with ID §f"+id+"§c.");return false;}
@@ -168,12 +181,79 @@ public final class CoinflipBoardManager implements Listener {
 
     private void save(){List<Map<String,Object>> rows=new ArrayList<>();for(BoardView view:boards.values()){Board b=view.board;Map<String,Object> row=new LinkedHashMap<>();row.put("id",b.id);row.put("modelVersion",3);row.put("world",b.location.getWorld().getName());row.put("x",b.location.getX());row.put("y",b.location.getY());row.put("z",b.location.getZ());row.put("yaw",b.location.getYaw());row.put("style",b.style.id);row.put("name",b.name);rows.add(row);}plugin.getDataStore().set("physicalGames.coinflip.boards",rows);}
 
-    @EventHandler public void interact(PlayerInteractEntityEvent event){String id=event.getRightClicked().getPersistentDataContainer().get(boardKey,PersistentDataType.STRING);if(id==null||id.equals("model"))return;event.setCancelled(true);plugin.coinflipController.openLobby(event.getPlayer(),0);}
+    public boolean repair(Player player, String id) {
+        BoardView view = find(id);
+        if (view == null) return missing(player, id);
+        if (!editable(player, view)) return false;
+        PhysicalModelEntityCleaner.removeModel(plugin, view.board.location, "coinflip", view.board.id);
+        respawn(view, view.board);
+        return true;
+    }
+
+    private boolean editable(Player player, BoardView view) {
+        if (view.round == null) return true;
+        player.sendMessage("§cWait for the current Coinflip reveal.");
+        return false;
+    }
+
+    public void revealNearby(Player player, String round, String opponent, boolean won) {
+        if (!plugin.getConfig().getBoolean("physicalSpectators.coinflip", true)) return;
+        BoardView view = boards.values().stream()
+                .filter(board -> board.board.location.getWorld().equals(player.getWorld()))
+                .filter(board -> board.board.location.distanceSquared(player.getLocation()) <= 144)
+                .min(Comparator.comparingDouble(board -> board.board.location.distanceSquared(player.getLocation())))
+                .orElse(null);
+        if (view == null || view.round != null) return;
+        view.round = round;
+        String winner = won ? player.getName() : opponent;
+        String other = won ? opponent : player.getName();
+        int[] ticks = {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 21, 24, 27, 30, 35, 40, 45};
+        view.rows.get(0).text(Component.text(winner + "  vs  " + other, NamedTextColor.WHITE));
+        view.rows.get(3).text(Component.text("Spectating · No stake", NamedTextColor.GRAY));
+        boolean reducedMotion = MenuTheme.reducedMotion(plugin);
+        if (!reducedMotion) for (int frame = 0; frame < ticks.length; frame++) {
+            String left = frame % 2 == 0 ? winner : other;
+            String right = frame % 2 == 0 ? other : winner;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (find(view.board.id) != view || !round.equals(view.round)) return;
+                view.rows.get(1).text(Component.text(left + "   ◆   " + right, NamedTextColor.GRAY));
+                view.rows.get(2).text(Component.text("WINNER  →  " + right, NamedTextColor.GOLD));
+            }, ticks[frame]);
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (find(view.board.id) != view || !round.equals(view.round)) return;
+            view.rows.get(1).text(Component.text(other, NamedTextColor.GRAY));
+            view.rows.get(2).text(Component.text("WINNER  →  " + winner, NamedTextColor.GOLD).decorate(TextDecoration.BOLD));
+            for (Player spectator : view.board.location.getNearbyPlayers(12)) {
+                MenuTheme.sound(plugin, spectator, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .42f, 1.15f);
+            }
+        }, reducedMotion ? 1L : 50L);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (find(view.board.id) == view && round.equals(view.round)) {
+                view.round = null;
+                view.update();
+            }
+        }, reducedMotion ? 65L : 115L);
+    }
+
+    @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEntityEvent event) {
+        if (event.getHand() != org.bukkit.inventory.EquipmentSlot.HAND) return;
+        String id = event.getRightClicked().getPersistentDataContainer().get(boardKey, PersistentDataType.STRING);
+        BoardView view = find(id);
+        if (view == null) return;
+        event.setCancelled(true);
+        if (view.round != null) {
+            event.getPlayer().sendActionBar(Component.text("Watching the current Coinflip reveal", NamedTextColor.GOLD));
+        } else if (plugin.tableAccess.enter(event.getPlayer(), "coinflip", id, view.board.location, () -> false)) {
+            plugin.coinflipController.openAt(event.getPlayer(), id);
+        }
+    }
 
     private final class BoardView {
         final Board board;final TextDisplay header;final List<TextDisplay> rows;final TextDisplay footer;final List<Entity> entities;
+        String round;
         BoardView(Board board,TextDisplay header,List<TextDisplay> rows,TextDisplay footer,List<Entity> entities){this.board=board;this.header=header;this.rows=rows;this.footer=footer;this.entities=entities;}
-        void update(){header.text(Component.text(board.name,board.style.accent).decorate(TextDecoration.BOLD));for(int i=0;i<rows.size();i++){if(i<listings.size()){var flip=listings.get(i);rows.get(i).text(Component.text(flip.creatorName()+"  •  ",NamedTextColor.WHITE).append(Component.text(MONEY.format(flip.amount()),board.style.accent)));}else rows.get(i).text(Component.text(i==0?"No open Coinflips":"",NamedTextColor.DARK_GRAY));}footer.text(Component.empty());}
+        void update(){if(round!=null)return;header.text(Component.text(board.name,board.style.accent).decorate(TextDecoration.BOLD));for(int i=0;i<rows.size();i++){if(i<listings.size()){var flip=listings.get(i);rows.get(i).text(Component.text(flip.creatorName()+"  •  ",NamedTextColor.WHITE).append(Component.text(MONEY.format(flip.amount()),board.style.accent)));}else rows.get(i).text(Component.text(i==0?"No open Coinflips":"",NamedTextColor.GRAY));}footer.text(Component.empty());}
         void remove(){entities.forEach(entity->{if(entity!=null&&!entity.isDead())entity.remove();});}
     }
     private static final class Board {final String id;final Location location;final Style style;final String name;Board(String id,Location location,Style style,String name){this.id=id.toLowerCase(Locale.ROOT);this.location=location;this.style=style;this.name=name;}BoardSummary summary(){return new BoardSummary(id,name,style.id,location.getWorld().getName(),location.getBlockX(),location.getBlockY(),location.getBlockZ());}}

@@ -21,6 +21,10 @@ import java.text.DecimalFormat;
 import java.util.*;
 
 public final class RouletteController implements Listener {
+    @EventHandler public void guardDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof RouletteHolder) event.setCancelled(true);
+    }
+
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0.##");
     private static final Set<Integer> RED = Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
     private final Main plugin;
@@ -31,16 +35,20 @@ public final class RouletteController implements Listener {
 
     public void open(Player player) {
         cancelPhysical(player.getUniqueId());
+        plugin.tableAccess.bind(player, "roulette", null);
+        states.computeIfAbsent(player.getUniqueId(), ignored -> new State()).preview = "";
         if (!plugin.requireGameEnabled(player, "roulette") || !request(player, "open", null)) return;
         openBetMenu(player);
     }
 
-    public void openPhysical(Player player, String tableId) {
+    public void openPhysical(Player player, String tableId, String aimedChoice) {
         if (!plugin.requireGameEnabled(player, "roulette")) {
             plugin.rouletteTableManager.cancel(tableId, player.getUniqueId());
             return;
         }
         physicalTables.put(player.getUniqueId(), tableId);
+        plugin.tableAccess.bind(player, "roulette", tableId);
+        states.computeIfAbsent(player.getUniqueId(), ignored -> new State()).preview = aimedChoice == null ? "" : "color:" + aimedChoice;
         if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.expectPhysicalReveal(player.getUniqueId(), "roulette", 100L);
         if (!request(player, "open", null)) { cancelPhysical(player.getUniqueId()); return; }
         openBetMenu(player);
@@ -50,7 +58,7 @@ public final class RouletteController implements Listener {
         State state = states.computeIfAbsent(player.getUniqueId(), ignored -> new State());
         state.spinning = false;
         RouletteHolder holder = new RouletteHolder(Kind.BET);
-        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Roulette • Set your stake", NamedTextColor.DARK_GREEN));
+        Inventory inventory = Bukkit.createInventory(holder, 27, MenuTheme.title("Roulette · Set your stake"));
         holder.inventory = inventory;
         fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
         inventory.setItem(4, item(Material.GOLD_INGOT, "Balance " + MONEY.format(state.balance), NamedTextColor.GOLD,
@@ -68,7 +76,7 @@ public final class RouletteController implements Listener {
         State state = states.get(player.getUniqueId());
         if (state == null || state.bet <= 0) { openBetMenu(player); return; }
         RouletteHolder holder = new RouletteHolder(Kind.BOARD);
-        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("Roulette • Bet " + MONEY.format(state.bet), NamedTextColor.DARK_GREEN));
+        Inventory inventory = Bukkit.createInventory(holder, 54, MenuTheme.title("Roulette · Bet " + MONEY.format(state.bet)));
         holder.inventory = inventory;
         fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
         putChoice(inventory, holder, 1, Material.RED_CONCRETE, "Red", "color:red", NamedTextColor.RED, "Pays 37/18× before extra house edge.");
@@ -84,6 +92,7 @@ public final class RouletteController implements Listener {
         inventory.setItem(45, item(Material.ARROW, "Change bet", NamedTextColor.YELLOW, "Current bet: " + MONEY.format(state.bet)));
         inventory.setItem(47, item(Material.GOLD_INGOT, "Stake " + MONEY.format(state.bet), NamedTextColor.GOLD,
                 "Pick a color or an exact number."));
+        if (!state.preview.isEmpty()) showQuote(player, state, inventory);
         inventory.setItem(53, item(Material.BARRIER, "Close", NamedTextColor.RED));
         player.openInventory(inventory);
     }
@@ -99,6 +108,7 @@ public final class RouletteController implements Listener {
     private void spin(Player player, String choice) {
         State state = states.get(player.getUniqueId());
         if (state == null || state.bet <= 0 || state.spinning) return;
+        if (!plugin.tableAccess.allowWager(player, "roulette", state.bet)) return;
         String[] parts = choice.split(":", 2);
         if (parts.length != 2) return;
         JsonObject extra = new JsonObject();
@@ -168,24 +178,32 @@ public final class RouletteController implements Listener {
 
     private void animateGui(Player player, int result, String color, boolean won, double payout, double balance) {
         RouletteHolder holder = new RouletteHolder(Kind.RESULT);
-        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Roulette • Spinning", NamedTextColor.GOLD));
+        Inventory inventory = Bukkit.createInventory(holder, 27, MenuTheme.title("Roulette · Spinning"));
         holder.inventory = inventory;
         fill(inventory, Material.BLACK_STAINED_GLASS_PANE);
-        int[] ring = {9,10,11,12,13,14,15,16,17};
-        for (int slot : ring) inventory.setItem(slot, item(Material.BLACK_STAINED_GLASS_PANE, " ", NamedTextColor.GRAY));
+        inventory.setItem(4, item(Material.GOLD_NUGGET, "▼ Winning pocket", NamedTextColor.GOLD));
+        boolean reducedMotion = MenuTheme.reducedMotion(plugin);
+        ItemStack[] pockets = new ItemStack[37];
+        for (int number = 0; number < pockets.length; number++) pockets[number] = numberItem(number);
         player.openInventory(inventory);
         new BukkitRunnable() {
-            int tick;
+            int tick, step, next;
             @Override public void run() {
-                if (!player.isOnline()) { cancel(); return; }
-                if (tick < 28) {
-                    int preview = (result + 37 - ((28 - tick) * 5 % 37)) % 37;
-                    inventory.setItem(13, numberItem(preview));
-                    player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, .35f, .7f + tick / 32f);
-                    tick++;
+                if (!player.isOnline() || player.getOpenInventory().getTopInventory() != inventory) { cancel(); return; }
+                if (tick++ < next) return;
+                if (!reducedMotion && step < 18) {
+                    int preview = Math.floorMod(result - (18 - step) * 5, 37);
+                    for (int offset = -2; offset <= 2; offset++) {
+                        inventory.setItem(13 + offset, pockets[Math.floorMod(preview + offset * 5, 37)]);
+                    }
+                    MenuTheme.sound(plugin, player, Sound.BLOCK_NOTE_BLOCK_HAT, .3f, 1.35f - step * .025f);
+                    next = tick + (step < 9 ? 1 : step < 14 ? 2 : 4);
+                    step++;
                     return;
                 }
-                inventory.setItem(13, numberItem(result));
+                for (int offset = -2; offset <= 2; offset++) {
+                    inventory.setItem(13 + offset, pockets[Math.floorMod(result + offset * 5, 37)]);
+                }
                 inventory.setItem(22, item(won ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK,
                         won ? "YOU WIN " + MONEY.format(payout) : "NO WIN", won ? NamedTextColor.GREEN : NamedTextColor.RED,
                         "Result: " + result + " " + color.toUpperCase(Locale.ROOT), "Balance: " + MONEY.format(balance)));
@@ -193,10 +211,10 @@ public final class RouletteController implements Listener {
                         "Use the same " + MONEY.format(states.getOrDefault(player.getUniqueId(), new State()).bet) + " stake."));
                 inventory.setItem(20, item(Material.GOLD_NUGGET, "Change stake", NamedTextColor.YELLOW));
                 inventory.setItem(26, item(Material.BARRIER, "Close", NamedTextColor.RED));
-                player.playSound(player.getLocation(), won ? Sound.ENTITY_PLAYER_LEVELUP : Sound.BLOCK_NOTE_BLOCK_BASS, .8f, won ? 1.25f : .72f);
+                MenuTheme.sound(plugin, player, won ? Sound.BLOCK_AMETHYST_BLOCK_CHIME : Sound.BLOCK_NOTE_BLOCK_BASS, .74f, won ? 1.25f : .72f);
                 cancel();
             }
-        }.runTaskTimer(plugin, 0L, 2L);
+        }.runTaskTimer(plugin, 0L, 1L);
     }
 
     private ItemStack numberItem(int number) {
@@ -216,7 +234,15 @@ public final class RouletteController implements Listener {
             else if (slot == 22) { cancelPhysical(player.getUniqueId()); player.closeInventory(); }
         } else if (holder.kind == Kind.BOARD) {
             String choice = holder.choices.get(slot);
-            if (choice != null) spin(player, choice);
+            if (choice != null) {
+                State state = states.get(player.getUniqueId());
+                if (state == null || state.spinning) return;
+                state.preview = choice;
+                showQuote(player, state, holder.inventory);
+            } else if (slot == 52) {
+                State state = states.get(player.getUniqueId());
+                if (state != null && !state.preview.isEmpty()) spin(player, state.preview);
+            }
             else if (slot == 45) openBetMenu(player);
             else if (slot == 53) { cancelPhysical(player.getUniqueId()); player.closeInventory(); }
         } else if (slot == 18) openBoard(player);
@@ -258,12 +284,33 @@ public final class RouletteController implements Listener {
 
     private boolean validBet(double amount) { return Double.isFinite(amount) && amount >= .1 && amount <= 1e12 && Math.abs(amount * 10 - Math.round(amount * 10)) <= .001; }
     private void cancelPhysical(UUID uuid) { String table = physicalTables.remove(uuid); if (plugin.gamblingIndicatorManager != null) plugin.gamblingIndicatorManager.cancelPhysicalReveal(uuid); if (table != null) plugin.rouletteTableManager.cancel(table, uuid); }
-    private void putChoice(Inventory inventory, RouletteHolder holder, int slot, Material material, String name, String value, NamedTextColor color, String... lore) { inventory.setItem(slot, item(material, name, color, lore)); holder.choices.put(slot, value); }
-    private void fill(Inventory inventory, Material material) { ItemStack pane = item(material, " ", NamedTextColor.GRAY); for (int slot = 0; slot < inventory.getSize(); slot++) inventory.setItem(slot, pane); }
-    private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { ItemStack stack = new ItemStack(material); ItemMeta meta = stack.getItemMeta(); meta.displayName(Component.text(name, color).decoration(TextDecoration.ITALIC, false)); if (lore.length > 0) meta.lore(Arrays.stream(lore).map(line -> Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)).toList()); stack.setItemMeta(meta); return stack; }
+    private void putChoice(Inventory inventory, RouletteHolder holder, int slot, Material material, String name, String value, NamedTextColor color, String... lore) {
+        // The actual quote uses the selected stake and this server's return factor.
+        inventory.setItem(slot, item(material, name, color, lore));
+        holder.choices.put(slot, value);
+    }
+
+    private void showQuote(Player player, State state, Inventory inventory) {
+        String choice = state.preview.substring(state.preview.indexOf(':') + 1);
+        plugin.tableAccess.quote(player, "roulette", state.bet, 12, "medium", 1, choice);
+        inventory.setItem(47, item(Material.PAPER, "Selected · " + choice, NamedTextColor.GOLD,
+                WagerPreview.lines(plugin, "roulette", state.bet, 12, "medium", 1, choice)));
+        if (choice.equals("red") || choice.equals("black")) {
+            boolean red = choice.equals("red");
+            String numbers = java.util.stream.IntStream.rangeClosed(1, 36).filter(number -> RED.contains(number) == red)
+                    .mapToObj(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+            inventory.setItem(48, item(Material.MAP, "Covered numbers", red ? NamedTextColor.RED : NamedTextColor.WHITE, numbers));
+        } else {
+            inventory.setItem(48, item(Material.MAP, "Covered number", NamedTextColor.WHITE, choice.equals("green") ? "0" : choice));
+        }
+        inventory.setItem(52, item(Material.EMERALD, "Confirm spin", NamedTextColor.GREEN,
+                "Balance after stake: " + WagerPreview.money(plugin.getEconomyManager().getBalance(player) - state.bet)));
+    }
+    private void fill(Inventory inventory, Material accent) { MenuTheme.frame(inventory, accent); }
+    private ItemStack item(Material material, String name, NamedTextColor color, String... lore) { return MenuTheme.item(material, name, color, lore); }
 
     private enum Kind { BET, BOARD, RESULT }
-    private static final class State { double bet, balance; boolean spinning, awaitingChat; String choice = ""; }
+    private static final class State { double bet, balance; boolean spinning, awaitingChat; String choice = "", preview = ""; }
     private static final class RouletteHolder implements InventoryHolder {
         final Kind kind; final Map<Integer, String> choices = new HashMap<>(); Inventory inventory;
         RouletteHolder(Kind kind) { this.kind = kind; }

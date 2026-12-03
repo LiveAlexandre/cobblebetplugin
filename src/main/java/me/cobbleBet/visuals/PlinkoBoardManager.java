@@ -106,11 +106,13 @@ public final class PlinkoBoardManager implements Listener {
             int frame; double previousX;
             @Override public void run() {
                 if (view.animationGeneration != generation || !player.equals(activePlayers.get(id)) || ball.isDead()) { cancel(); return; }
-                int framesPerRow = 5, row = Math.min(rows - 1, frame / framesPerRow); double progress = (frame % framesPerRow) / (double) framesPerRow;
+                int framesPerRow = me.cobbleBet.gui.MenuTheme.reducedMotion(plugin) ? 1 : 4;
+                int row = Math.min(rows - 1, frame / framesPerRow);
+                double progress = (frame % framesPerRow) / (double) framesPerRow;
                 if (frame >= rows * framesPerRow) {
                     double finalX = (drop.slot - rows / 2.0) * gap;
                     ball.teleport(point(view.board.location, finalX, .69 + (index % 3) * .035, .43 + index * .002));
-                    Player online = Bukkit.getPlayer(player); if (online != null) online.playSound(online.getLocation(), drop.multiplier >= 1 ? Sound.BLOCK_NOTE_BLOCK_PLING : Sound.BLOCK_NOTE_BLOCK_HAT, .35f, drop.multiplier >= 1 ? 1.35f : .78f);
+                    Player online = Bukkit.getPlayer(player); if (online != null) me.cobbleBet.gui.MenuTheme.sound(plugin, online, drop.multiplier >= 1 ? Sound.BLOCK_AMETHYST_BLOCK_CHIME : Sound.BLOCK_NOTE_BLOCK_HAT, .35f, drop.multiplier >= 1 ? 1.35f : .78f);
                     int count = landed.incrementAndGet();
                     view.status.text(Component.text(count + " / " + totalBalls + " LANDED", view.board.style.accent).decorate(TextDecoration.BOLD));
                     Bukkit.getScheduler().runTaskLater(plugin, () -> { if (!ball.isDead()) ball.remove(); view.balls.remove(ball); }, 16L);
@@ -130,14 +132,23 @@ public final class PlinkoBoardManager implements Listener {
                 double x = previousX + (targetX - previousX) * progress;
                 double y = 4.91 - (row + progress) * (4.04 / rows) + Math.sin(progress * Math.PI) * .075;
                 ball.teleport(point(view.board.location, x, y, .42));
-                if (frame % framesPerRow == framesPerRow - 1) { previousX = targetX; Player online = Bukkit.getPlayer(player); if (online != null && index % 3 == 0) online.playSound(online.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, .10f, 1.45f); }
+                if (frame % framesPerRow == framesPerRow - 1) { previousX = targetX; Player online = Bukkit.getPlayer(player); if (online != null && index % 3 == 0 && framesPerRow > 1) me.cobbleBet.gui.MenuTheme.sound(plugin, online, Sound.BLOCK_NOTE_BLOCK_HAT, .10f, 1.45f); }
                 frame++;
             }
         }.runTaskTimer(plugin, 0L, 1L);
     }
 
     public void cancel(String id, UUID player) { if (player.equals(activePlayers.get(id))) { activePlayers.remove(id); View view = find(id); if (view != null) reset(view); } }
-    public void clearAll() { boards.values().forEach(View::remove); boards.clear(); activePlayers.clear(); }
+    public void clearAll() { plugin.tableAccess.clearGame("plinko"); boards.values().forEach(View::remove); boards.clear(); activePlayers.clear(); }
+
+    public boolean createPreviewed(Player player) {
+        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
+        Location location = targetPlacement(player);
+        if (location == null) return false;
+        spawn(new Board(nextId(), location, Style.CLASSIC, "PLINKO", false));
+        save();
+        return true;
+    }
     private void reset(View view) { view.animationGeneration++; clearBalls(view); renderLayout(view, 12, List.of()); view.status.text(Component.text("RIGHT CLICK TO DROP", NamedTextColor.WHITE).decorate(TextDecoration.BOLD)); }
 
     private void clearBalls(View view) { for (ItemDisplay ball : new ArrayList<>(view.balls)) if (ball != null && !ball.isDead()) ball.remove(); view.balls.clear(); }
@@ -178,17 +189,27 @@ public final class PlinkoBoardManager implements Listener {
         return formatted + "x";
     }
 
-    @EventHandler public void interact(PlayerInteractEntityEvent event) {
+    public boolean repair(Player player, String id) {
+        View view = available(player, id);
+        if (view == null) return false;
+        PhysicalModelEntityCleaner.removeModel(plugin, view.board.location, "plinko", view.board.id);
+        replace(view, view.board);
+        return true;
+    }
+
+    @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return; String value = event.getRightClicked().getPersistentDataContainer().get(key, PersistentDataType.STRING); if (value == null) return;
         event.setCancelled(true); String[] parts = value.split(":"); if (parts.length != 2) return; View view = find(parts[1]); if (view == null) return;
         UUID player = event.getPlayer().getUniqueId(), active = activePlayers.get(view.board.id);
+        if (player.equals(active)) return;
+        if (!plugin.tableAccess.enter(event.getPlayer(), "plinko", view.board.id, view.board.location, () -> activePlayers.containsKey(view.board.id))) return;
         if (active == null) { if (activePlayers.containsValue(player)) { event.getPlayer().sendMessage("§cYou are already using another Plinko board."); return; } activePlayers.put(view.board.id, player); plugin.plinkoController.openPhysical(event.getPlayer(), view.board.id); }
         else if (!active.equals(player)) event.getPlayer().sendMessage("§cThis Plinko board is already in use.");
     }
     @EventHandler public void quit(PlayerQuitEvent event) { UUID player = event.getPlayer().getUniqueId(); for (String id : new ArrayList<>(activePlayers.keySet())) if (player.equals(activePlayers.get(id))) cancel(id, player); }
 
     private View available(Player player, String id) { View view = find(id); if (view == null) { player.sendMessage("§cNo Plinko board exists with ID §f" + id + "§c."); return null; } if (activePlayers.containsKey(view.board.id)) { player.sendMessage("§cWait for the current Plinko ball to finish first."); return null; } return view; }
-    private void replace(View old, Board board) { old.remove(); boards.remove(old.board.id); spawn(board); save(); }
+    private void replace(View old, Board board) { plugin.tableAccess.clear("plinko", old.board.id); old.remove(); boards.remove(old.board.id); spawn(board); save(); }
     private View find(String id) { return id == null ? null : boards.get(id.toLowerCase(Locale.ROOT)); }
     private Location placement(Player player) { Location location = player.getLocation().clone(); location.setPitch(0); location.setYaw(Math.round(location.getYaw() / 22.5f) * 22.5f); location.setY(Math.floor(location.getY()) + .78); return location; }
     private Location targetPlacement(Player player) { var target=player.getTargetBlockExact(30,org.bukkit.FluidCollisionMode.NEVER); if(target==null)return null; Location location=target.getLocation().add(.5,1.78,.5); location.setYaw(Math.round(facingYaw(location,player.getLocation())/22.5f)*22.5f); return location; }
