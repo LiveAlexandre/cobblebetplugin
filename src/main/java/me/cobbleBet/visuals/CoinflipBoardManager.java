@@ -154,7 +154,7 @@ public final class CoinflipBoardManager implements Listener {
     private void clearEntities(){boards.values().forEach(BoardView::remove);}
 
     private static String modelName(String name) {
-        if (name == null || name.isBlank() || name.equals("null") || name.equals("COINFLIP")) return "The Gilded Flip";
+        if (name == null || name.isBlank() || name.equals("null") || name.equalsIgnoreCase("Coinflip") || name.equals("The Gilded Flip")) return "Coinflip";
         return name.substring(0, Math.min(28, name.length()));
     }
 
@@ -163,20 +163,15 @@ public final class CoinflipBoardManager implements Listener {
         BoardView duplicate=boards.remove(board.id);if(duplicate!=null){duplicate.remove();plugin.getLogger().warning("Removed a duplicate Coinflip model with ID "+board.id+".");}
         List<Entity> entities=new ArrayList<>();float face=board.location.getYaw()+180;
 
-        // A freestanding brass-framed board with a single coin crest.
         entities.add(block(world,point(board.location,0,2.28,0),face,board.style.panel,3.72f,2.18f,.16f));
         entities.add(block(world,point(board.location,0,3.43,.01),face,board.style.frame,4.02f,.20f,.28f));
         entities.add(block(world,point(board.location,0,1.13,.01),face,board.style.frame,4.02f,.20f,.28f));
         entities.add(block(world,point(board.location,-1.91,2.28,.01),face,board.style.frame,.20f,2.50f,.28f));
         entities.add(block(world,point(board.location,1.91,2.28,.01),face,board.style.frame,.20f,2.50f,.28f));
-        Material inlay = board.style == Style.CLASSIC ? Material.OXIDIZED_COPPER : board.style.post;
-        entities.add(block(world, point(board.location, 0, 3.57, .01), face, inlay, 1.44f, .13f, .27f));
-        entities.add(decoration(world, point(board.location, 0, 3.72, .16), face, board.style.icon, false));
         for(double side:new double[]{-1.28,1.28}){
             entities.add(block(world,point(board.location,side,.57,.04),face,board.style.post,.20f,1.14f,.20f));
             entities.add(block(world,point(board.location,side,.08,.04),face,board.style.frame,.72f,.16f,.54f));
-            entities.add(block(world,point(board.location,side,.22,.04),face,inlay,.30f,.11f,.30f));
-            entities.add(block(world,point(board.location,side,3.43,.16),face,inlay,.42f,.06f,.034f));
+            entities.add(decoration(world,point(board.location,side,3.64,.10),face,board.style.icon,side<0));
         }
 
         TextDisplay header=text(world,point(board.location,0,3.12,.19),face,Color.fromARGB(145,5,5,5),1.08f);entities.add(header);
@@ -274,7 +269,7 @@ public final class CoinflipBoardManager implements Listener {
         final Board board;final TextDisplay header;final List<TextDisplay> rows;final TextDisplay footer;final List<Entity> entities;
         String round;
         BoardView(Board board,TextDisplay header,List<TextDisplay> rows,TextDisplay footer,List<Entity> entities){this.board=board;this.header=header;this.rows=rows;this.footer=footer;this.entities=entities;}
-        void update(){if(round!=null)return;header.text(Component.text(board.name,board.style.accent).decorate(TextDecoration.BOLD));for(int i=0;i<rows.size();i++){if(i<listings.size()){var flip=listings.get(i);rows.get(i).text(Component.text(flip.creatorName()+"  •  ",NamedTextColor.WHITE).append(Component.text(MONEY.format(flip.amount()),board.style.accent)));}else rows.get(i).text(Component.text(i==0?"No open Coinflips":"",NamedTextColor.GRAY));}footer.text(Component.empty());}
+        void update(){if(round!=null)return;header.text(board.name.equals("Coinflip") ? Component.empty() : Component.text(board.name,board.style.accent).decorate(TextDecoration.BOLD));for(int i=0;i<rows.size();i++){if(i<listings.size()){var flip=listings.get(i);rows.get(i).text(Component.text(flip.creatorName()+"  •  ",NamedTextColor.WHITE).append(Component.text(MONEY.format(flip.amount()),board.style.accent)));}else rows.get(i).text(Component.text(i==0?"No open matches":"",NamedTextColor.GRAY));}footer.text(Component.empty());}
         void remove(){entities.forEach(entity->{if(entity!=null&&!entity.isDead())entity.remove();});}
     }
     private static final class Board {final String id;final Location location;final Style style;final String name;Board(String id,Location location,Style style,String name){this.id=id.toLowerCase(Locale.ROOT);this.location=location;this.style=style;this.name=name;}BoardSummary summary(){return new BoardSummary(id,name,style.id,location.getWorld().getName(),location.getBlockX(),location.getBlockY(),location.getBlockZ());}}

@@ -74,11 +74,11 @@ public final class ModelEditor implements Listener {
         if (!canEdit(player)) return;
         View view = new View(null, null);
         Inventory inventory = inventory(view, "CobbleBet · Build a game");
-        inventory.setItem(11, MenuTheme.item(Material.GOLD_NUGGET, "The Gilded Flip", NamedTextColor.GOLD, "Coinflip · Freestanding market board"));
-        inventory.setItem(12, MenuTheme.item(Material.PAPER, "Velvet Twenty-One", NamedTextColor.LIGHT_PURPLE, "Blackjack · Double-pedestal card table"));
-        inventory.setItem(13, MenuTheme.item(Material.TNT, "Gemvault Grid", NamedTextColor.GREEN, "Mines · Inlaid tile cabinet"));
-        inventory.setItem(14, MenuTheme.item(Material.SLIME_BALL, "Prism Drop", NamedTextColor.AQUA, "Plinko · Glass-trimmed drop tower"));
-        inventory.setItem(15, MenuTheme.item(Material.RED_CONCRETE, "Obsidian Wheel", NamedTextColor.RED, "Roulette · Raised wheel and betting rail"));
+        inventory.setItem(11, MenuTheme.item(Material.GOLD_NUGGET, "Coinflip", NamedTextColor.GOLD));
+        inventory.setItem(12, MenuTheme.item(Material.PAPER, "Blackjack", NamedTextColor.LIGHT_PURPLE));
+        inventory.setItem(13, MenuTheme.item(Material.TNT, "Mines", NamedTextColor.GREEN));
+        inventory.setItem(14, MenuTheme.item(Material.SLIME_BALL, "Plinko", NamedTextColor.AQUA));
+        inventory.setItem(15, MenuTheme.item(Material.RED_CONCRETE, "Roulette", NamedTextColor.RED));
         inventory.setItem(22, MenuTheme.item(Material.WRITABLE_BOOK, "Game settings", NamedTextColor.GRAY, "Choose a style, layout, or play mode."));
         player.openInventory(inventory);
     }
@@ -103,7 +103,7 @@ public final class ModelEditor implements Listener {
         if (draft == null) { missing(player); return; }
         View view = new View(game, id);
         Inventory inventory = inventory(view, "CobbleBet · Edit model");
-        inventory.setItem(4, MenuTheme.item(Material.ARMOR_STAND, draft.name(), NamedTextColor.GOLD, game + " · " + id));
+        inventory.setItem(4, MenuTheme.item(Material.ARMOR_STAND, draft.name(), NamedTextColor.GOLD, "ID " + id));
         inventory.setItem(10, MenuTheme.item(Material.COMPASS, "Move model", NamedTextColor.AQUA, "Preview a new spot before moving."));
         inventory.setItem(13, MenuTheme.item(Material.REPEATER, "Adjust in place", NamedTextColor.WHITE, "Rotate or nudge from the current spot."));
         inventory.setItem(16, MenuTheme.item(Material.ANVIL, "Repair model", NamedTextColor.GREEN, "Rebuild at its saved location."));

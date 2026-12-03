@@ -77,12 +77,11 @@ public final class PlinkoBoardManager implements Listener {
         entities.add(block(board, point(board.location, 0, .14, .01), face, board.style.frame, 4.56f, .16f, .28f));
         for (double side : new double[]{-2.20, 2.20}) entities.add(block(board, point(board.location, side, 2.72, .01), face, board.style.frame, .16f, 5.22f, .28f));
         for (double side : new double[]{-1.54, 1.54}) { entities.add(block(board, point(board.location, side, -.28, -.01), face, board.style.leg, .22f, .68f, .22f)); entities.add(block(board, point(board.location, side, -.63, .10), face, board.style.frame, .72f, .10f, .62f)); }
-        Material channel = board.style == Style.CLASSIC ? Material.LIGHT_BLUE_STAINED_GLASS : board.style.peg;
-        for (double side : new double[]{-2.08, 2.08}) {
-            entities.add(block(board, point(board.location, side, 2.82, .17), face, channel, .075f, 4.4f, .08f));
+        if (!board.name.equals("Plinko")) {
+            TextDisplay title = text(board, point(board.location, 0, 5.02, .29), face, .43f, Color.fromARGB(0, 0, 0, 0));
+            title.text(Component.text(board.name, board.style.accent).decorate(TextDecoration.BOLD));
+            entities.add(title);
         }
-        entities.add(block(board, point(board.location, 0, 5.05, .13), face, board.style.frame, 2.65f, .29f, .17f));
-        TextDisplay title = text(board, point(board.location, 0, 5.01, .29), face, .47f, Color.fromARGB(0, 0, 0, 0)); title.text(Component.text(board.name, board.style.accent).decorate(TextDecoration.BOLD)); entities.add(title);
         TextDisplay status = text(board, point(board.location, 0, .15, .28), face, .28f, Color.fromARGB(0, 0, 0, 0)); entities.add(status);
         Location interactionAt = point(board.location, 0, .12, .29);
         Interaction interaction = BuilderPreviewEntities.spawn(interactionAt, Interaction.class, entity -> { entity.setInteractionWidth(4.20f); entity.setInteractionHeight(5.05f); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, "open:" + board.id); PhysicalModelEntityCleaner.mark(plugin, entity, "plinko:" + board.id); }); entities.add(interaction);
@@ -263,7 +262,7 @@ public final class PlinkoBoardManager implements Listener {
     private void display(Display display, Board board) { display.setPersistent(true); display.setViewRange(1.8f); display.setGlowing(board.glowing); PhysicalModelEntityCleaner.mark(plugin, display, "plinko:" + board.id); if (board.glowing) display.setGlowColorOverride(board.style.glow); }
     private String nextId() { String id; do { id = UUID.randomUUID().toString().substring(0, 6).toLowerCase(Locale.ROOT); } while (boards.containsKey(id)); return id; }
     private double number(Object value) { return value instanceof Number number ? number.doubleValue() : Double.parseDouble(String.valueOf(value)); }
-    private static String cleanName(String value) { return value == null || value.isBlank() || value.equals("null") || value.equals("PLINKO") ? "Prism Drop" : value.substring(0, Math.min(28, value.length())); }
+    private static String cleanName(String value) { return value == null || value.isBlank() || value.equals("null") || value.equalsIgnoreCase("Plinko") || value.equals("Prism Drop") ? "Plinko" : value.substring(0, Math.min(28, value.length())); }
     private void save() { List<Map<String, Object>> rows = new ArrayList<>(); for (View view : boards.values()) { Board board = view.board; Map<String, Object> row = new LinkedHashMap<>(); row.put("id", board.id); row.put("world", board.location.getWorld().getName()); row.put("x", board.location.getX()); row.put("y", board.location.getY()); row.put("z", board.location.getZ()); row.put("yaw", board.location.getYaw()); row.put("style", board.style.id); row.put("name", board.name); row.put("glowing", board.glowing); rows.add(row); } plugin.getDataStore().set("physicalGames.plinko.boards", rows); }
 
     private static final class View { final Board board; final TextDisplay status; final List<Entity> entities; final List<Entity> layout = new ArrayList<>(); final List<ItemDisplay> balls = new ArrayList<>(); int animationGeneration; View(Board board, TextDisplay status, List<Entity> entities) { this.board = board; this.status = status; this.entities = entities; } void remove() { animationGeneration++; balls.forEach(ball -> { if (ball != null && !ball.isDead()) ball.remove(); }); layout.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); entities.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); } }

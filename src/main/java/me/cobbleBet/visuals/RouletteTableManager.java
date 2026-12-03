@@ -21,6 +21,17 @@ import org.joml.Vector3f;
 import java.util.*;
 
 public final class RouletteTableManager implements Listener {
+    private static final float FOOTPRINT_SCALE = .76f;
+    private static final double TABLE_DEPTH = 3.24 * FOOTPRINT_SCALE;
+    private static final double WHEEL_RIGHT = -1.05;
+    private static final double WHEEL_FORWARD = -.25;
+    private static final double WHEEL_RADIUS = .70;
+    private static final int POCKETS = 19;
+    private static final double BET_RIGHT = .98;
+    private static final float BET_WIDTH = 1.45f;
+    private static final float BET_DEPTH = .34f;
+    private static final double BET_LABEL_HEIGHT = .965;
+
     private final Main plugin;
     private final NamespacedKey key;
     private final Map<String, View> tables = new LinkedHashMap<>();
@@ -51,7 +62,7 @@ public final class RouletteTableManager implements Listener {
         if (style == null) { player.sendMessage("§cUnknown Roulette style. Use: " + String.join(", ", styles())); return false; }
         if (!PremiumModels.allowed(player, style.id)) return false;
         String cleanName = cleanName(name);
-        return plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("roulette", null, cleanName, .03, 3.2,
+        return plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("roulette", null, cleanName, .03, TABLE_DEPTH,
                 location -> renderDraft(id -> new Table(id, location, style, cleanName, false)),
                 location -> PremiumModels.allowed(player, style.id) && install(new Table(nextId(), location, style, cleanName, false), null), null));
     }
@@ -79,7 +90,7 @@ public final class RouletteTableManager implements Listener {
         View view = find(id);
         if (view == null) return null;
         Table source = view.table;
-        return new me.cobbleBet.gui.BuilderDraft("roulette", source.id, source.name, .03, 3.2,
+        return new me.cobbleBet.gui.BuilderDraft("roulette", source.id, source.name, .03, TABLE_DEPTH,
                 location -> renderDraft(previewId -> new Table(previewId, location, source.style, source.name, source.glowing)),
                 location -> {
                     View current = find(id);
@@ -135,7 +146,7 @@ public final class RouletteTableManager implements Listener {
                 if (reducedMotion) step = 44;
                 double progress = step / 44.0;
                 double eased = 1 - Math.pow(1 - Math.min(1, progress), 2.4);
-                double finalAngle = (winningPocket(result, color) / 19.0) * Math.PI * 2;
+                double finalAngle = (winningPocket(result, color) / (double) POCKETS) * Math.PI * 2;
                 double angle = Math.PI * 10 * eased + finalAngle * eased;
                 ball.teleport(wheelPoint(view.table, angle, 1.02));
                 Player owner = Bukkit.getPlayer(player);
@@ -175,54 +186,43 @@ public final class RouletteTableManager implements Listener {
         for (double right : new double[]{-1.78, 1.78}) for (double forward : new double[]{-1.22, 1.22})
             structure.add(block(table, point(table.location, right, .31, forward), face, table.style.leg, .24f, .72f, .24f));
 
-        structure.add(block(table, point(table.location, -1.05, .866, -.25), face,
-                table.style.rail, 1.44f, .065f, 1.44f));
-        for (int segment = 0; segment < 12; segment++) {
-            double angle = segment * Math.PI / 6;
-            structure.add(block(table, point(table.location, -1.05 + Math.sin(angle) * .85, .91, -.25 + Math.cos(angle) * .85),
-                    face + (float) Math.toDegrees(angle), table.style.trim, .45f, .075f, .065f));
-        }
-        // Each pocket stays visible inside the raised trim ring.
-        for (int pocket = 0; pocket < 19; pocket++) {
-            double angle = pocket * Math.PI * 2 / 19;
-            double right = -1.05 + Math.sin(angle) * .70;
-            double forward = -.25 + Math.cos(angle) * .70;
+        for (int pocket = 0; pocket < POCKETS; pocket++) {
+            double angle = pocket * Math.PI * 2 / POCKETS;
             Material material = pocket == 0 ? Material.LIME_CONCRETE
                     : pocket % 2 == 1 ? Material.RED_CONCRETE : Material.BLACK_CONCRETE;
-            structure.add(block(table, point(table.location, right, .925, forward),
+            structure.add(block(table, wheelPoint(table, angle, .925),
                     face + (float) Math.toDegrees(angle), material, .18f, .055f, .18f));
         }
-        structure.add(block(table, point(table.location, -1.05, .95, -.25), face,
-                table.style.trim, .34f, .11f, .34f));
+        structure.add(block(table, point(table.location, WHEEL_RIGHT, .95, WHEEL_FORWARD), face,
+                Material.POLISHED_BLACKSTONE, .34f, .11f, .34f));
 
-        // Calm betting area on the right, separated from the wheel.
-        structure.add(block(table, point(table.location, .98, .89, .08), face,
-                Material.BLACK_CONCRETE, 1.72f, .035f, 2.20f));
-        structure.add(block(table, point(table.location, .98, .925, -.72), face,
-                Material.RED_CONCRETE, 1.45f, .025f, .34f));
-        structure.add(block(table, point(table.location, .98, .925, -.30), face,
-                Material.BLACK_CONCRETE, 1.45f, .025f, .34f));
-        structure.add(block(table, point(table.location, .98, .925, .12), face,
-                Material.LIME_CONCRETE, 1.45f, .025f, .34f));
-        structure.add(flatLabel(table, point(table.location, .98, .965, -.72), face, .17f, "RED", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, .98, .965, -.30), face, .17f, "BLACK", NamedTextColor.WHITE));
-        structure.add(flatLabel(table, point(table.location, .98, .965, .12), face, .17f, "ZERO", NamedTextColor.DARK_GREEN));
-        structure.add(block(table, point(table.location, .98, .94, .60), face,
-                table.style.trim, 1.45f, .02f, .025f));
+        structure.add(block(table, point(table.location, BET_RIGHT, .89, -.30), face,
+                Material.BLACK_CONCRETE, 1.57f, .035f, 1.30f));
+        for (BetZone zone : BetZone.values()) {
+            structure.add(block(table, point(table.location, BET_RIGHT, .925, zone.forward), face,
+                    zone.material, BET_WIDTH, .025f, BET_DEPTH));
+            structure.add(flatLabel(table, point(table.location, BET_RIGHT, BET_LABEL_HEIGHT, zone.forward),
+                    face, .17f * FOOTPRINT_SCALE, zone.label, zone.textColor));
+        }
 
-        TextDisplay title = text(table, point(table.location, 0, .66, 1.70), face, .54f);
-        title.text(Component.text(table.name, table.style.accent).decorate(TextDecoration.BOLD)); structure.add(title);
-        TextDisplay status = text(table, point(table.location, 0, .38, 1.72), face, .38f); structure.add(status);
-        structure.add(interaction(point(table.location, 0, .25, 0), 4.20f, 1.35f, "open:" + table.id));
-        View view = new View(table, title, status, structure); tables.put(table.id, view); reset(view);
+        if (!table.name.equals("Roulette")) {
+            TextDisplay title = text(table, point(table.location, 0, .66, 1.70), face, .45f);
+            title.text(Component.text(table.name, table.style.accent).decorate(TextDecoration.BOLD));
+            structure.add(title);
+        }
+        TextDisplay status = text(table, point(table.location, 0, .38, 1.72), face, .34f);
+        structure.add(status);
+        for (double side : new double[]{-.55, .55}) {
+            structure.add(interaction(point(table.location, side, .25, 0), (float) TABLE_DEPTH, 1.35f, "open:" + table.id));
+        }
+        View view = new View(table, status, structure);
+        tables.put(table.id, view);
+        reset(view);
     }
 
     private void reset(View view) {
         clearDynamic(view); view.animationGeneration++;
-        view.status.text(Component.text("RIGHT CLICK TO PLAY", NamedTextColor.WHITE));
-        view.dynamic.add(item(view.table, point(view.table.location, 1.58, .99, 1.02), view.table.style.chipA, .18f));
-        view.dynamic.add(item(view.table, point(view.table.location, 1.42, 1.00, .88), view.table.style.chipB, .16f));
-        view.dynamic.add(item(view.table, point(view.table.location, .48, .99, 1.04), view.table.style.chipB, .18f));
+        view.status.text(Component.text("Right-click to play", NamedTextColor.WHITE));
     }
 
     public boolean repair(Player player, String id) {
@@ -258,24 +258,24 @@ public final class RouletteTableManager implements Listener {
         Location eye = player.getEyeLocation(), origin = view.table.location;
         var gaze = eye.getDirection();
         if (Math.abs(gaze.getY()) < .01) return null;
-        double distance = (origin.getY() + .95 - eye.getY()) / gaze.getY();
+        double distance = (origin.getY() + BET_LABEL_HEIGHT - eye.getY()) / gaze.getY();
         if (distance <= 0 || distance > 5) return null;
         var point = eye.toVector().add(gaze.multiply(distance)).subtract(origin.toVector());
         double angle = Math.toRadians(origin.getYaw());
-        double right = -Math.cos(angle) * point.getX() - Math.sin(angle) * point.getZ();
-        double forward = Math.sin(angle) * point.getX() - Math.cos(angle) * point.getZ();
-        if (right < .2 || right > 1.75) return null;
-        if (Math.abs(forward + .72) <= .17) return "red";
-        if (Math.abs(forward + .30) <= .17) return "black";
-        if (Math.abs(forward - .12) <= .17) return "green";
+        double right = (-Math.cos(angle) * point.getX() - Math.sin(angle) * point.getZ()) / FOOTPRINT_SCALE;
+        double forward = (Math.sin(angle) * point.getX() - Math.cos(angle) * point.getZ()) / FOOTPRINT_SCALE;
+        if (Math.abs(right - BET_RIGHT) > BET_WIDTH / 2) return null;
+        for (BetZone zone : BetZone.values()) {
+            if (Math.abs(forward - zone.forward) <= BET_DEPTH / 2) return zone.choice;
+        }
         return null;
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) { UUID player = event.getPlayer().getUniqueId(); for (String id : new ArrayList<>(activePlayers.keySet())) if (player.equals(activePlayers.get(id))) cancel(id, player); }
 
-    private Location wheelPoint(Table table, double angle, double up) { return point(table.location, -1.05 + Math.sin(angle) * .70, up, -.25 + Math.cos(angle) * .70); }
+    private Location wheelPoint(Table table, double angle, double up) { return point(table.location, WHEEL_RIGHT + Math.sin(angle) * WHEEL_RADIUS, up, WHEEL_FORWARD + Math.cos(angle) * WHEEL_RADIUS); }
     private Interaction interaction(Location at, float width, float height, String value) { return BuilderPreviewEntities.spawn(at, Interaction.class, entity -> { entity.setInteractionWidth(width); entity.setInteractionHeight(height); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, value); PhysicalModelEntityCleaner.mark(plugin, entity, "roulette:" + value); }); }
-    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return BuilderPreviewEntities.spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
+    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return BuilderPreviewEntities.spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width * FOOTPRINT_SCALE / 2, -height / 2, -depth * FOOTPRINT_SCALE / 2), new Quaternionf(), new Vector3f(width * FOOTPRINT_SCALE, height, depth * FOOTPRINT_SCALE), new Quaternionf())); }); }
     private ItemDisplay item(Table table, Location at, Material material, float scale) { return BuilderPreviewEntities.spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(table.location.getYaw() + 180, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private TextDisplay text(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(420); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(155, 8, 10, 9)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private TextDisplay flatText(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -90); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(520); entity.setShadowed(true); entity.setSeeThrough(true); entity.setDefaultBackground(false); entity.setBackgroundColor(Color.fromARGB(0,0,0,0)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
@@ -289,10 +289,10 @@ public final class RouletteTableManager implements Listener {
     private View find(String id) { return id == null ? null : tables.get(id.toLowerCase(Locale.ROOT)); }
     private void clearDynamic(View view) { view.animationGeneration++; view.dynamic.forEach(this::removeEntity); view.dynamic.clear(); }
     private void removeEntity(Entity entity) { if (entity != null && !entity.isDead()) entity.remove(); }
-    private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }
+    private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add((-Math.cos(radians) * right + Math.sin(radians) * forward) * FOOTPRINT_SCALE, up, (-Math.sin(radians) * right - Math.cos(radians) * forward) * FOOTPRINT_SCALE); }
     private org.bukkit.util.Vector direction(float yaw) { double radians = Math.toRadians(yaw); return new org.bukkit.util.Vector(-Math.sin(radians), 0, Math.cos(radians)); }
     private double number(Object value) { return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value)); }
-    private String cleanName(String name) { return name == null || name.isBlank() || (name.equals("null") || name.equals("ROULETTE")) ? "Obsidian Wheel" : name.substring(0, Math.min(28, name.length())); }
+    private String cleanName(String name) { return name == null || name.isBlank() || name.equals("null") || name.equalsIgnoreCase("Roulette") || name.equals("Obsidian Wheel") ? "Roulette" : name.substring(0, Math.min(28, name.length())); }
     private String nextId() { String id; do { id = UUID.randomUUID().toString().substring(0, 6).toLowerCase(Locale.ROOT); } while (tables.containsKey(id)); return id; }
     private String format(double value) { return new java.text.DecimalFormat("#,##0.##").format(value); }
 
@@ -302,16 +302,35 @@ public final class RouletteTableManager implements Listener {
         plugin.getDataStore().set("physicalGames.roulette.tables", rows);
     }
 
-    private static final class View { final Table table; final TextDisplay title, status; final List<Entity> structure, dynamic = new ArrayList<>(); Interaction opener; int animationGeneration; View(Table table, TextDisplay title, TextDisplay status, List<Entity> structure) { this.table = table; this.title = title; this.status = status; this.structure = structure; } void remove() { animationGeneration++; structure.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); dynamic.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); } }
+    private static final class View { final Table table; final TextDisplay status; final List<Entity> structure, dynamic = new ArrayList<>(); int animationGeneration; View(Table table, TextDisplay status, List<Entity> structure) { this.table = table; this.status = status; this.structure = structure; } void remove() { animationGeneration++; structure.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); dynamic.forEach(entity -> { if (entity != null && !entity.isDead()) entity.remove(); }); } }
     private record Table(String id, Location location, Style style, String name, boolean glowing) { Table { id = id.toLowerCase(Locale.ROOT); } TableSummary summary() { return new TableSummary(id, name, style.id, glowing, location.getYaw(), location.getWorld().getName(), location.getBlockX(), location.getBlockY(), location.getBlockZ()); } }
     public record TableSummary(String id, String name, String style, boolean glowing, float yaw, String world, int x, int y, int z) { public String locationText() { return world + " · " + x + ", " + y + ", " + z; } }
+    private enum BetZone {
+        RED("red", "RED", -.72, Material.RED_CONCRETE, NamedTextColor.WHITE),
+        BLACK("black", "BLACK", -.30, Material.BLACK_CONCRETE, NamedTextColor.WHITE),
+        ZERO("green", "ZERO", .12, Material.LIME_CONCRETE, NamedTextColor.DARK_GREEN);
+
+        final String choice, label;
+        final double forward;
+        final Material material;
+        final NamedTextColor textColor;
+
+        BetZone(String choice, String label, double forward, Material material, NamedTextColor textColor) {
+            this.choice = choice;
+            this.label = label;
+            this.forward = forward;
+            this.material = material;
+            this.textColor = textColor;
+        }
+    }
+
     private enum Style {
-        CLASSIC("classic", Material.DARK_OAK_PLANKS, Material.POLISHED_BLACKSTONE, Material.GREEN_CONCRETE, Material.DARK_OAK_LOG, Material.GOLD_BLOCK, Material.GOLD_NUGGET, Material.IRON_NUGGET, NamedTextColor.GOLD, Color.YELLOW),
-        ROYAL("royal", Material.PURPLE_CONCRETE, Material.GILDED_BLACKSTONE, Material.BLUE_CONCRETE, Material.POLISHED_BLACKSTONE, Material.AMETHYST_BLOCK, Material.AMETHYST_SHARD, Material.GOLD_NUGGET, NamedTextColor.LIGHT_PURPLE, Color.PURPLE),
-        MODERN("modern", Material.SMOOTH_QUARTZ, Material.IRON_BLOCK, Material.CYAN_CONCRETE, Material.QUARTZ_PILLAR, Material.SEA_LANTERN, Material.DIAMOND, Material.IRON_NUGGET, NamedTextColor.AQUA, Color.AQUA),
-        NETHER("nether", Material.CRIMSON_PLANKS, Material.POLISHED_BLACKSTONE_BRICKS, Material.RED_NETHER_BRICKS, Material.CRIMSON_HYPHAE, Material.GILDED_BLACKSTONE, Material.GOLD_NUGGET, Material.NETHER_BRICK, NamedTextColor.RED, Color.RED);
-        final String id; final Material base, rail, felt, leg, trim, chipA, chipB; final NamedTextColor accent; final Color glow;
-        Style(String id, Material base, Material rail, Material felt, Material leg, Material trim, Material chipA, Material chipB, NamedTextColor accent, Color glow) { this.id = id; this.base = base; this.rail = rail; this.felt = felt; this.leg = leg; this.trim = trim; this.chipA = chipA; this.chipB = chipB; this.accent = accent; this.glow = glow; }
+        CLASSIC("classic", Material.DARK_OAK_PLANKS, Material.POLISHED_BLACKSTONE, Material.GREEN_CONCRETE, Material.DARK_OAK_LOG, NamedTextColor.WHITE, Color.YELLOW),
+        ROYAL("royal", Material.PURPLE_CONCRETE, Material.GILDED_BLACKSTONE, Material.BLUE_CONCRETE, Material.POLISHED_BLACKSTONE, NamedTextColor.LIGHT_PURPLE, Color.PURPLE),
+        MODERN("modern", Material.SMOOTH_QUARTZ, Material.IRON_BLOCK, Material.CYAN_CONCRETE, Material.QUARTZ_PILLAR, NamedTextColor.AQUA, Color.AQUA),
+        NETHER("nether", Material.CRIMSON_PLANKS, Material.POLISHED_BLACKSTONE_BRICKS, Material.RED_NETHER_BRICKS, Material.CRIMSON_HYPHAE, NamedTextColor.RED, Color.RED);
+        final String id; final Material base, rail, felt, leg; final NamedTextColor accent; final Color glow;
+        Style(String id, Material base, Material rail, Material felt, Material leg, NamedTextColor accent, Color glow) { this.id = id; this.base = base; this.rail = rail; this.felt = felt; this.leg = leg; this.accent = accent; this.glow = glow; }
         static Style parse(String value) { for (Style style : values()) if (style.id.equalsIgnoreCase(value)) return style; return null; }
     }
 }
