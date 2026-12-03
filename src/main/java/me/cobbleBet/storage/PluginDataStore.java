@@ -71,8 +71,13 @@ public final class PluginDataStore {
     }
 
     public synchronized void set(String path, Object value) {
+        Object before = data.get(path);
         data.set(path, value);
-        save();
+        try { save(); }
+        catch (IllegalStateException error) {
+            data.set(path, before);
+            throw error;
+        }
     }
 
     private boolean hasValue(Object value) {

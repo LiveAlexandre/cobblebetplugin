@@ -58,6 +58,15 @@ public class CobbleBetCommand implements CommandExecutor, TabCompleter {
             else sender.sendMessage("§e/cobble preview <coinflip|blackjack|mines|plinko|roulette>");
             return true;
         }
+        if (args[0].equalsIgnoreCase("build")) {
+            if (sender instanceof Player player && player.hasPermission("cobblebet.admin")) Main.getInstance().modelEditor.openBuildMenu(player);
+            else sender.sendMessage("§cThe builder requires in-game owner permissions.");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("builder")) {
+            if (sender instanceof Player player && args.length == 3 && args[1].equalsIgnoreCase("undo")) Main.getInstance().modelEditor.undo(player, args[2]);
+            return true;
+        }
         if (args[0].equalsIgnoreCase("cache")) {
             if (sender instanceof Player player && player.hasPermission("cobblebet.admin")) Main.getInstance().luckyCache.command(player, args);
             else sender.sendMessage("§cThe Lucky Cache requires in-game owner permissions.");
@@ -229,7 +238,7 @@ public class CobbleBetCommand implements CommandExecutor, TabCompleter {
             completions.add("game");
             completions.add("model");
             completions.add("cache");
-            completions.addAll(List.of("table", "preview", "queue"));
+            completions.addAll(List.of("table", "build", "preview", "queue"));
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("cache")) completions.addAll(List.of("set", "start", "stop"));
         if (args.length == 2 && args[0].equalsIgnoreCase("model")) completions.addAll(List.of("coinflip","mines","blackjack","plinko","roulette"));

@@ -56,21 +56,17 @@ public final class BlackjackTableManager implements Listener {
         PlayMode mode = PlayMode.parse(modeName);
         if (style == null || mode == null) { player.sendMessage("§cChoose a valid Blackjack style and play mode."); return; }
         if (!PremiumModels.allowed(player, style.id)) return;
-        Table table = new Table(nextId(), placement(player), style, mode, cleanName(name), false);
-        spawn(table); save();
-        player.sendMessage("§aCreated Blackjack table §f" + table.id + "§a in §f" + mode.id + " §amode.");
+        String cleanName = cleanName(name);
+        plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("blackjack", null, cleanName, .03, 1.9,
+                location -> renderDraft(id -> new Table(id, location, style, mode, cleanName, false)),
+                location -> PremiumModels.allowed(player, style.id) && install(new Table(nextId(), location, style, mode, cleanName, false), null), null));
     }
 
     public boolean moveHere(Player player, String id) {
-        View view = available(player, id); if (view == null) return false;
-        replace(view, new Table(view.table.id, placement(player), view.table.style, view.table.mode, view.table.name, view.table.glowing));
-        player.sendMessage("§aMoved Blackjack table §f" + id + "§a."); return true;
+        return plugin.modelEditor.move(player, "blackjack", id, true, 0);
     }
     public boolean moveThere(Player player, String id) {
-        View view = available(player, id); if (view == null) return false;
-        Location location = targetPlacement(player); if (location == null) { player.sendMessage("§cLook at a block within 30 blocks."); return false; }
-        replace(view, new Table(view.table.id, location, view.table.style, view.table.mode, view.table.name, view.table.glowing));
-        player.sendMessage("§aMoved Blackjack table §f" + id + " §ato the targeted block."); return true;
+        return plugin.modelEditor.move(player, "blackjack", id, false, 0);
     }
     public boolean changeStyle(Player player, String id, String value) {
         View view = available(player, id); Style style = Style.parse(value); if (view == null) return false;
@@ -93,9 +89,7 @@ public final class BlackjackTableManager implements Listener {
         replace(view, new Table(view.table.id, location, view.table.style, view.table.mode, view.table.name, view.table.glowing)); return true;
     }
     public boolean rotateByDegrees(Player player, String id, float degrees) {
-        View view = available(player, id); if (view == null) return false;
-        Location location = view.table.location.clone(); location.setYaw(Math.round((location.getYaw() + degrees) / 22.5f) * 22.5f);
-        replace(view, new Table(view.table.id, location, view.table.style, view.table.mode, view.table.name, view.table.glowing)); return true;
+        return plugin.modelEditor.move(player, "blackjack", id, false, degrees);
     }
     public boolean rename(Player player, String id, String name) {
         View view = available(player, id); if (view == null) return false;
@@ -111,13 +105,42 @@ public final class BlackjackTableManager implements Listener {
     public TableSummary summary(String id) { View view = find(id); return view == null ? null : view.table.summary(); }
     public void clearAll() { plugin.tableAccess.clearGame("blackjack"); tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
 
-    public boolean createPreviewed(Player player) {
-        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
-        Location location = targetPlacement(player);
-        if (location == null) return false;
-        spawn(new Table(nextId(), location, Style.CLASSIC, PlayMode.WORLD, "BLACKJACK", false));
-        save();
-        return true;
+    public me.cobbleBet.gui.BuilderDraft moveDraft(Player player, String id) {
+        View view = find(id);
+        if (view == null) return null;
+        Table source = view.table;
+        return new me.cobbleBet.gui.BuilderDraft("blackjack", source.id, source.name, .03, 1.9,
+                location -> renderDraft(previewId -> new Table(previewId, location, source.style, source.mode, source.name, source.glowing)),
+                location -> {
+                    View current = find(id);
+                    if (current == null || !(available(player, id) != null)) return false;
+                    Table original = current.table;
+                    return install(new Table(original.id, location, original.style, original.mode, original.name, original.glowing), original);
+                }, () -> {
+                    View current = find(id);
+                    return current == null ? null : current.table.location.clone();
+                });
+    }
+
+    private void renderDraft(java.util.function.Function<String, Table> model) {
+        String temporaryId = nextId();
+        try { spawn(model.apply(temporaryId)); }
+        finally { tables.remove(temporaryId); }
+    }
+
+    private boolean install(Table model, Table previous) {
+        try {
+            spawn(model);
+            save();
+            if (previous != null) plugin.tableAccess.clear("blackjack", previous.id);
+            return true;
+        } catch (RuntimeException error) {
+            View failed = tables.remove(model.id);
+            if (failed != null) failed.remove();
+            if (previous != null) spawn(previous);
+            plugin.getLogger().warning("Could not save blackjack placement: " + error.getMessage());
+            return false;
+        }
     }
 
     public void update(String id, UUID player, List<BlackjackController.Card> playerHand, List<BlackjackController.Card> dealerHand, int playerTotal, int dealerTotal, boolean started, String result) {
@@ -211,13 +234,13 @@ public final class BlackjackTableManager implements Listener {
     }
 
     private void idleCard(View view, double right, double forward, Material material, float tilt) { view.dynamic.add(card(view.table, point(view.table.location, right, .96, forward), view.table.location.getYaw() + 180, material, tilt)); }
-    private Interaction interaction(Location at, float width, float height, String value) { return at.getWorld().spawn(at, Interaction.class, entity -> { entity.setInteractionWidth(width); entity.setInteractionHeight(height); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, value); PhysicalModelEntityCleaner.mark(plugin, entity, "blackjack:" + value); }); }
-    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return at.getWorld().spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
-    private TextDisplay text(Table table, Location at, float yaw, float scale) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(360); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(165, 7, 10, 8)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private TextDisplay flatText(Table table, Location at, float yaw, float scale) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -90); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setShadowed(false); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(0, 0, 0, 0)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private TextDisplay cardLabel(Table table, Location at, float yaw, float scale) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -70); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(90); entity.setShadowed(true); entity.setSeeThrough(true); entity.setDefaultBackground(false); entity.setBackgroundColor(Color.fromARGB(252, 250, 248, 240)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private ItemDisplay card(Table table, Location at, float yaw, Material material, float tilt) { return at.getWorld().spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 90); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateZ((float) Math.toRadians(tilt)), new Vector3f(.27f), new Quaternionf())); }); }
-    private ItemDisplay chip(Table table, Location at, float yaw, Material material, float scale) { return at.getWorld().spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private Interaction interaction(Location at, float width, float height, String value) { return BuilderPreviewEntities.spawn(at, Interaction.class, entity -> { entity.setInteractionWidth(width); entity.setInteractionHeight(height); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, value); PhysicalModelEntityCleaner.mark(plugin, entity, "blackjack:" + value); }); }
+    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return BuilderPreviewEntities.spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
+    private TextDisplay text(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(360); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(165, 7, 10, 8)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private TextDisplay flatText(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -90); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setShadowed(false); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(0, 0, 0, 0)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private TextDisplay cardLabel(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -70); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(90); entity.setShadowed(true); entity.setSeeThrough(true); entity.setDefaultBackground(false); entity.setBackgroundColor(Color.fromARGB(252, 250, 248, 240)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private ItemDisplay card(Table table, Location at, float yaw, Material material, float tilt) { return BuilderPreviewEntities.spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 90); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateZ((float) Math.toRadians(tilt)), new Vector3f(.27f), new Quaternionf())); }); }
+    private ItemDisplay chip(Table table, Location at, float yaw, Material material, float scale) { return BuilderPreviewEntities.spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private void display(Display display, Table table) { display.setPersistent(true); display.setViewRange(1.5f); display.setGlowing(table.glowing); PhysicalModelEntityCleaner.mark(plugin, display, "blackjack:" + table.id); if (table.glowing) display.setGlowColorOverride(table.style.glow); }
 
     public boolean repair(Player player, String id) {
@@ -253,9 +276,6 @@ public final class BlackjackTableManager implements Listener {
     private String cleanName(String name) { return name == null || name.isBlank() ? "BLACKJACK" : name.substring(0, Math.min(28, name.length())); }
     private void clearDynamic(View view) { view.dynamic.forEach(this::removeEntity); view.dynamic.clear(); }
     private void removeEntity(Entity entity) { if (entity != null && !entity.isDead()) entity.remove(); }
-    private Location placement(Player player) { Location location = player.getLocation().clone(); location.setPitch(0); location.setYaw(Math.round(location.getYaw() / 22.5f) * 22.5f); location.setY(Math.floor(location.getY()) + .03); return location; }
-    private Location targetPlacement(Player player) { var target = player.getTargetBlockExact(30, org.bukkit.FluidCollisionMode.NEVER); if (target == null) return null; Location location = target.getLocation().add(.5, 1.03, .5); location.setYaw(Math.round(facingYaw(location, player.getLocation()) / 22.5f) * 22.5f); return location; }
-    private float facingYaw(Location from, Location to) { return (float) Math.toDegrees(Math.atan2(-(to.getX() - from.getX()), to.getZ() - from.getZ())); }
     private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }
     private org.bukkit.util.Vector direction(float yaw) { double radians = Math.toRadians(yaw); return new org.bukkit.util.Vector(-Math.sin(radians), 0, Math.cos(radians)); }
     private double number(Object value) { return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value)); }

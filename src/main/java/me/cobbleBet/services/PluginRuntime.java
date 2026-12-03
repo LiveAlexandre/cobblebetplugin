@@ -79,6 +79,7 @@ public final class PluginRuntime {
     }
 
     public static void shutdown(Main plugin) {
+        if (plugin.modelEditor != null) plugin.modelEditor.close();
         if (plugin.walletReceipts != null) plugin.walletReceipts.close();
         if (plugin.luckyCache != null) plugin.luckyCache.stop();
         WanderingGamblerService.stopAll();

@@ -58,34 +58,22 @@ public final class CoinflipBoardManager implements Listener {
         Style style = Style.parse(styleName);
         if (style == null) { player.sendMessage("§cUnknown style. Choose: " + String.join(", ", styles())); return; }
         if (!PremiumModels.allowed(player, style.id)) return;
-        Board board = new Board(nextId(), placement(player), style,
-                name == null || name.isBlank() ? "COINFLIP" : name.substring(0, Math.min(28, name.length())));
-        spawn(board); save();
-        player.sendMessage("§aCreated Coinflip board §f" + board.id + "§a. Click it in §f/cobblebet game coinflip §ato manage it.");
+        String cleanName = name == null || name.isBlank() ? "COINFLIP" : name.substring(0, Math.min(28, name.length()));
+        plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("coinflip", null, cleanName, .03, 0.85,
+                location -> renderDraft(id -> new Board(id, location, style, cleanName)),
+                location -> PremiumModels.allowed(player, style.id) && install(new Board(nextId(), location, style, cleanName), null), null));
     }
 
     public boolean moveHere(Player player, String id) {
-        BoardView view = find(id); if (view == null) return missing(player, id);
-        if (!editable(player, view)) return false;
-        respawn(view, new Board(view.board.id, placement(player), view.board.style, view.board.name));
-        player.sendMessage("§aMoved board §f" + view.board.id + " §ato your position."); return true;
+        return plugin.modelEditor.move(player, "coinflip", id, true, 0);
     }
 
     public boolean moveThere(Player player, String id) {
-        BoardView view = find(id); if (view == null) return missing(player, id);
-        if (!editable(player, view)) return false;
-        Location location = targetPlacement(player); if (location == null) { player.sendMessage("§cLook at a block within 30 blocks."); return false; }
-        respawn(view, new Board(view.board.id, location, view.board.style, view.board.name));
-        player.sendMessage("§aMoved board §f" + view.board.id + " §ato the targeted block."); return true;
+        return plugin.modelEditor.move(player, "coinflip", id, false, 0);
     }
 
     public boolean rotateByDegrees(Player player, String id, float degrees) {
-        BoardView view = find(id); if (view == null) return missing(player, id);
-        if (!editable(player, view)) return false;
-        Location location = view.board.location.clone();
-        location.setYaw(Math.round((location.getYaw() + degrees) / 22.5f) * 22.5f);
-        respawn(view, new Board(view.board.id, location, view.board.style, view.board.name));
-        return true;
+        return plugin.modelEditor.move(player, "coinflip", id, false, degrees);
     }
 
     public boolean changeStyle(Player player, String id, String styleName) {
@@ -122,13 +110,42 @@ public final class CoinflipBoardManager implements Listener {
     public BoardSummary summary(String id){BoardView view=find(id);return view==null?null:view.board.summary();}
     public void clearAll() { plugin.tableAccess.clearGame("coinflip");clearEntities();boards.clear();}
 
-    public boolean createPreviewed(Player player) {
-        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
-        Location location = targetPlacement(player);
-        if (location == null) return false;
-        spawn(new Board(nextId(), location, Style.CLASSIC, "COINFLIP"));
-        save();
-        return true;
+    public me.cobbleBet.gui.BuilderDraft moveDraft(Player player, String id) {
+        BoardView view = find(id);
+        if (view == null) return null;
+        Board source = view.board;
+        return new me.cobbleBet.gui.BuilderDraft("coinflip", source.id, source.name, .03, 0.85,
+                location -> renderDraft(previewId -> new Board(previewId, location, source.style, source.name)),
+                location -> {
+                    BoardView current = find(id);
+                    if (current == null || !editable(player, current)) return false;
+                    Board original = current.board;
+                    return install(new Board(original.id, location, original.style, original.name), original);
+                }, () -> {
+                    BoardView current = find(id);
+                    return current == null ? null : current.board.location.clone();
+                });
+    }
+
+    private void renderDraft(java.util.function.Function<String, Board> model) {
+        String temporaryId = nextId();
+        try { spawn(model.apply(temporaryId)); }
+        finally { boards.remove(temporaryId); }
+    }
+
+    private boolean install(Board model, Board previous) {
+        try {
+            spawn(model);
+            save();
+            if (previous != null) plugin.tableAccess.clear("coinflip", previous.id);
+            return true;
+        } catch (RuntimeException error) {
+            BoardView failed = boards.remove(model.id);
+            if (failed != null) failed.remove();
+            if (previous != null) spawn(previous);
+            plugin.getLogger().warning("Could not save coinflip placement: " + error.getMessage());
+            return false;
+        }
     }
 
     private void respawn(BoardView old,Board replacement){old.remove();boards.remove(old.board.id);spawn(replacement);save();}
@@ -159,7 +176,7 @@ public final class CoinflipBoardManager implements Listener {
         for(int i=0;i<4;i++){
             Location at=point(board.location,0,2.72-i*.43,.20);
             TextDisplay row=text(world,at,face,board.style.textBackground,1f);entities.add(row);rows.add(row);
-            Interaction hit=world.spawn(at,Interaction.class,e->{e.setInteractionWidth(3.15f);e.setInteractionHeight(.39f);e.setResponsive(true);e.setPersistent(true);e.getPersistentDataContainer().set(boardKey,PersistentDataType.STRING,board.id);});
+            Interaction hit=BuilderPreviewEntities.spawn(at,Interaction.class,e->{e.setInteractionWidth(3.15f);e.setInteractionHeight(.39f);e.setResponsive(true);e.setPersistent(true);e.getPersistentDataContainer().set(boardKey,PersistentDataType.STRING,board.id);});
             entities.add(hit);
         }
         TextDisplay footer=text(world,point(board.location,0,1.24,.19),face,Color.fromARGB(145,5,5,5),.78f);entities.add(footer);
@@ -167,15 +184,11 @@ public final class CoinflipBoardManager implements Listener {
         BoardView view=new BoardView(board,header,rows,footer,entities);boards.put(board.id,view);view.update();
     }
 
-    private BlockDisplay block(World world,Location center,float yaw,Material material,float width,float height,float depth){return world.spawn(center,BlockDisplay.class,e->{e.setBlock(material.createBlockData());e.setRotation(yaw,0);e.setPersistent(true);e.setViewRange(1.5f);e.setTransformation(new Transformation(new Vector3f(-width/2,-height/2,-depth/2),new Quaternionf(),new Vector3f(width,height,depth),new Quaternionf()));});}
-    private ItemDisplay decoration(World world,Location target,float yaw,Material material,boolean left){return world.spawn(target,ItemDisplay.class,display->{display.setItemStack(new ItemStack(material));display.setBillboard(Display.Billboard.FIXED);display.setRotation(yaw,0);display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);display.setPersistent(true);display.setViewRange(1.5f);display.setTransformation(new Transformation(new Vector3f(),new Quaternionf().rotateZ((float)Math.toRadians(left?-9:9)),new Vector3f(.42f),new Quaternionf()));display.getPersistentDataContainer().set(boardKey,PersistentDataType.STRING,"model");});}
-    private TextDisplay text(World world,Location location,float yaw,Color background,float scale){return world.spawn(location,TextDisplay.class,e->{e.setBillboard(Display.Billboard.FIXED);e.setRotation(yaw,0);e.setAlignment(TextDisplay.TextAlignment.CENTER);e.setBackgroundColor(background);e.setShadowed(true);e.setSeeThrough(false);e.setLineWidth(340);e.setPersistent(true);e.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale),new Quaternionf()));});}
-    private Location placement(Player player){Location location=player.getLocation().clone();location.setPitch(0);location.setYaw(snapYaw(location.getYaw()));location.setY(Math.floor(location.getY())+.03);return location;}
-    private Location targetPlacement(Player player){var target=player.getTargetBlockExact(30,org.bukkit.FluidCollisionMode.NEVER);if(target==null)return null;Location location=target.getLocation().add(.5,1.03,.5);location.setYaw(snapYaw(facingYaw(location,player.getLocation())));return location;}
-    private float facingYaw(Location from,Location to){return(float)Math.toDegrees(Math.atan2(-(to.getX()-from.getX()),to.getZ()-from.getZ()));}
+    private BlockDisplay block(World world,Location center,float yaw,Material material,float width,float height,float depth){return BuilderPreviewEntities.spawn(center,BlockDisplay.class,e->{e.setBlock(material.createBlockData());e.setRotation(yaw,0);e.setPersistent(true);e.setViewRange(1.5f);e.setTransformation(new Transformation(new Vector3f(-width/2,-height/2,-depth/2),new Quaternionf(),new Vector3f(width,height,depth),new Quaternionf()));});}
+    private ItemDisplay decoration(World world,Location target,float yaw,Material material,boolean left){return BuilderPreviewEntities.spawn(target,ItemDisplay.class,display->{display.setItemStack(new ItemStack(material));display.setBillboard(Display.Billboard.FIXED);display.setRotation(yaw,0);display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);display.setPersistent(true);display.setViewRange(1.5f);display.setTransformation(new Transformation(new Vector3f(),new Quaternionf().rotateZ((float)Math.toRadians(left?-9:9)),new Vector3f(.42f),new Quaternionf()));display.getPersistentDataContainer().set(boardKey,PersistentDataType.STRING,"model");});}
+    private TextDisplay text(World world,Location location,float yaw,Color background,float scale){return BuilderPreviewEntities.spawn(location,TextDisplay.class,e->{e.setBillboard(Display.Billboard.FIXED);e.setRotation(yaw,0);e.setAlignment(TextDisplay.TextAlignment.CENTER);e.setBackgroundColor(background);e.setShadowed(true);e.setSeeThrough(false);e.setLineWidth(340);e.setPersistent(true);e.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),new Vector3f(scale),new Quaternionf()));});}
     private Location point(Location origin,double right,double up,double forward){double r=Math.toRadians(origin.getYaw());return origin.clone().add(-Math.cos(r)*right+Math.sin(r)*forward,up,-Math.sin(r)*right-Math.cos(r)*forward);}
     private org.bukkit.util.Vector direction(float yaw){double r=Math.toRadians(yaw);return new org.bukkit.util.Vector(-Math.sin(r),0,Math.cos(r));}
-    private float snapYaw(float yaw){return Math.round(yaw/22.5f)*22.5f;}
     private double number(Object value){return value instanceof Number n?n.doubleValue():Double.parseDouble(String.valueOf(value));}
     private String nextId(){String id;do{id=UUID.randomUUID().toString().substring(0,6).toLowerCase(Locale.ROOT);}while(boards.containsKey(id));return id;}
 

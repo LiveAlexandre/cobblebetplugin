@@ -50,13 +50,21 @@ public final class RouletteTableManager implements Listener {
         Style style = Style.parse(styleName);
         if (style == null) { player.sendMessage("§cUnknown Roulette style. Use: " + String.join(", ", styles())); return false; }
         if (!PremiumModels.allowed(player, style.id)) return false;
-        Table table = new Table(nextId(), placement(player), style, cleanName(name), false);
-        spawn(table); save(); player.sendMessage("§aCreated Roulette table §f" + table.name + " §7[" + table.id + "]§a."); return true;
+        String cleanName = cleanName(name);
+        return plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("roulette", null, cleanName, .03, 3.2,
+                location -> renderDraft(id -> new Table(id, location, style, cleanName, false)),
+                location -> PremiumModels.allowed(player, style.id) && install(new Table(nextId(), location, style, cleanName, false), null), null));
     }
 
-    public boolean moveHere(Player player, String id) { View view = available(player, id); if (view == null) return false; replace(view, new Table(view.table.id, placement(player), view.table.style, view.table.name, view.table.glowing)); return true; }
-    public boolean moveThere(Player player, String id) { View view = available(player, id); if (view == null) return false; Location location=targetPlacement(player); if(location==null){player.sendMessage("§cLook at a block within 30 blocks.");return false;} replace(view,new Table(view.table.id,location,view.table.style,view.table.name,view.table.glowing)); return true; }
-    public boolean rotateByDegrees(Player player, String id, float degrees) { View view = available(player, id); if (view == null) return false; Location location = view.table.location.clone(); location.setYaw(Math.round((location.getYaw() + degrees) / 22.5f) * 22.5f); replace(view, new Table(view.table.id, location, view.table.style, view.table.name, view.table.glowing)); return true; }
+    public boolean moveHere(Player player, String id) {
+        return plugin.modelEditor.move(player, "roulette", id, true, 0);
+    }
+    public boolean moveThere(Player player, String id) {
+        return plugin.modelEditor.move(player, "roulette", id, false, 0);
+    }
+    public boolean rotateByDegrees(Player player, String id, float degrees) {
+        return plugin.modelEditor.move(player, "roulette", id, false, degrees);
+    }
     public boolean changeStyle(Player player, String id, String styleName) { View view = available(player, id); Style style = Style.parse(styleName); if (view == null) return false; if (style == null) { player.sendMessage("§cUnknown Roulette style."); return false; } if (!PremiumModels.allowed(player, style.id)) return false; replace(view, new Table(view.table.id, view.table.location, style, view.table.name, view.table.glowing)); return true; }
     public boolean toggleGlow(Player player, String id) { View view = available(player, id); if (view == null) return false; replace(view, new Table(view.table.id, view.table.location, view.table.style, view.table.name, !view.table.glowing)); return true; }
     public boolean rename(Player player, String id, String name) { View view = available(player, id); if (view == null) return false; replace(view, new Table(view.table.id, view.table.location, view.table.style, cleanName(name), view.table.glowing)); return true; }
@@ -67,13 +75,42 @@ public final class RouletteTableManager implements Listener {
     public TableSummary summary(String id) { View view = find(id); return view == null ? null : view.table.summary(); }
     public void clearAll() { plugin.tableAccess.clearGame("roulette"); tables.values().forEach(View::remove); tables.clear(); activePlayers.clear(); }
 
-    public boolean createPreviewed(Player player) {
-        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
-        Location location = targetPlacement(player);
-        if (location == null) return false;
-        spawn(new Table(nextId(), location, Style.CLASSIC, "ROULETTE", false));
-        save();
-        return true;
+    public me.cobbleBet.gui.BuilderDraft moveDraft(Player player, String id) {
+        View view = find(id);
+        if (view == null) return null;
+        Table source = view.table;
+        return new me.cobbleBet.gui.BuilderDraft("roulette", source.id, source.name, .03, 3.2,
+                location -> renderDraft(previewId -> new Table(previewId, location, source.style, source.name, source.glowing)),
+                location -> {
+                    View current = find(id);
+                    if (current == null || !(available(player, id) != null)) return false;
+                    Table original = current.table;
+                    return install(new Table(original.id, location, original.style, original.name, original.glowing), original);
+                }, () -> {
+                    View current = find(id);
+                    return current == null ? null : current.table.location.clone();
+                });
+    }
+
+    private void renderDraft(java.util.function.Function<String, Table> model) {
+        String temporaryId = nextId();
+        try { spawn(model.apply(temporaryId)); }
+        finally { tables.remove(temporaryId); }
+    }
+
+    private boolean install(Table model, Table previous) {
+        try {
+            spawn(model);
+            save();
+            if (previous != null) plugin.tableAccess.clear("roulette", previous.id);
+            return true;
+        } catch (RuntimeException error) {
+            View failed = tables.remove(model.id);
+            if (failed != null) failed.remove();
+            if (previous != null) spawn(previous);
+            plugin.getLogger().warning("Could not save roulette placement: " + error.getMessage());
+            return false;
+        }
     }
 
     public void animate(String id, UUID player, int result, String color, boolean won, double payout, String selection) {
@@ -230,11 +267,11 @@ public final class RouletteTableManager implements Listener {
     @EventHandler public void quit(PlayerQuitEvent event) { UUID player = event.getPlayer().getUniqueId(); for (String id : new ArrayList<>(activePlayers.keySet())) if (player.equals(activePlayers.get(id))) cancel(id, player); }
 
     private Location wheelPoint(Table table, double angle, double up) { return point(table.location, -1.05 + Math.sin(angle) * .70, up, -.25 + Math.cos(angle) * .70); }
-    private Interaction interaction(Location at, float width, float height, String value) { return at.getWorld().spawn(at, Interaction.class, entity -> { entity.setInteractionWidth(width); entity.setInteractionHeight(height); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, value); PhysicalModelEntityCleaner.mark(plugin, entity, "roulette:" + value); }); }
-    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return at.getWorld().spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
-    private ItemDisplay item(Table table, Location at, Material material, float scale) { return at.getWorld().spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(table.location.getYaw() + 180, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private TextDisplay text(Table table, Location at, float yaw, float scale) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(420); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(155, 8, 10, 9)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private TextDisplay flatText(Table table, Location at, float yaw, float scale) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -90); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(520); entity.setShadowed(true); entity.setSeeThrough(true); entity.setDefaultBackground(false); entity.setBackgroundColor(Color.fromARGB(0,0,0,0)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private Interaction interaction(Location at, float width, float height, String value) { return BuilderPreviewEntities.spawn(at, Interaction.class, entity -> { entity.setInteractionWidth(width); entity.setInteractionHeight(height); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, value); PhysicalModelEntityCleaner.mark(plugin, entity, "roulette:" + value); }); }
+    private BlockDisplay block(Table table, Location at, float yaw, Material material, float width, float height, float depth) { return BuilderPreviewEntities.spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, table); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
+    private ItemDisplay item(Table table, Location at, Material material, float scale) { return BuilderPreviewEntities.spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(table.location.getYaw() + 180, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private TextDisplay text(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(420); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(Color.fromARGB(155, 8, 10, 9)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private TextDisplay flatText(Table table, Location at, float yaw, float scale) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, table); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, -90); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setLineWidth(520); entity.setShadowed(true); entity.setSeeThrough(true); entity.setDefaultBackground(false); entity.setBackgroundColor(Color.fromARGB(0,0,0,0)); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private TextDisplay flatLabel(Table table, Location at, float yaw, float scale, String label, NamedTextColor color) { TextDisplay display = flatText(table, at, yaw, scale); display.text(Component.text(label, color).decorate(TextDecoration.BOLD)); return display; }
     private NamedTextColor rouletteColor(String color) { return "red".equalsIgnoreCase(color) ? NamedTextColor.RED : "green".equalsIgnoreCase(color) ? NamedTextColor.GREEN : NamedTextColor.WHITE; }
     private int winningPocket(int result, String color) { if (result == 0 || "green".equalsIgnoreCase(color)) return 0; int pair = Math.floorMod(result * 5, 9); return "red".equalsIgnoreCase(color) ? 1 + pair * 2 : 2 + pair * 2; }
@@ -245,9 +282,6 @@ public final class RouletteTableManager implements Listener {
     private View find(String id) { return id == null ? null : tables.get(id.toLowerCase(Locale.ROOT)); }
     private void clearDynamic(View view) { view.animationGeneration++; view.dynamic.forEach(this::removeEntity); view.dynamic.clear(); }
     private void removeEntity(Entity entity) { if (entity != null && !entity.isDead()) entity.remove(); }
-    private Location placement(Player player) { Location location = player.getLocation().clone(); location.setPitch(0); location.setYaw(Math.round(location.getYaw() / 22.5f) * 22.5f); location.setY(Math.floor(location.getY()) + .03); return location; }
-    private Location targetPlacement(Player player) { var target=player.getTargetBlockExact(30,org.bukkit.FluidCollisionMode.NEVER); if(target==null)return null; Location location=target.getLocation().add(.5,1.03,.5); location.setYaw(Math.round(facingYaw(location,player.getLocation())/22.5f)*22.5f); return location; }
-    private float facingYaw(Location from,Location to) { return(float)Math.toDegrees(Math.atan2(-(to.getX()-from.getX()),to.getZ()-from.getZ())); }
     private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }
     private org.bukkit.util.Vector direction(float yaw) { double radians = Math.toRadians(yaw); return new org.bukkit.util.Vector(-Math.sin(radians), 0, Math.cos(radians)); }
     private double number(Object value) { return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value)); }

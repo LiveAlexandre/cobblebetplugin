@@ -56,6 +56,7 @@ Configuration is stored in `plugins/CobbleBet/`. Settings changed through the ow
 | `/cobblebet stats` | Opens server and game statistics. |
 | `/cobblebet panel` | Sends the owner a private link to the server panel. |
 | `/cobblebet game` | Opens the physical game management menu. |
+| `/cobble build` | Opens the free physical-game builder. |
 | `/cobblebet reload` | Reloads the plugin configuration. |
 
 The physical game menu can create, move, rotate, rename, restyle, and remove world boards. Command arguments are also available for administrators who prefer them; tab completion shows the valid game IDs, styles, modes, and actions.
@@ -91,6 +92,14 @@ Server owners can place Coinflip boards, Mines fields, Blackjack tables, Plinko 
 - Roulette uses a square table with color and number bets, an animated wheel, and server-authoritative payouts.
 
 Use `/cobblebet game` to manage them without memorizing the full command syntax.
+
+### World builder
+
+Use `/cobble build` for a new Classic model, or choose the style and game options in the owner menu first. Shift-right-click an existing model for **Move model**, **Adjust in place**, and **Repair model**. If its display is missing, use `/cobble model <game> <id>` to open the same editor.
+
+The preview is visible to the builder. Aim at a block and right-click to lock the anchor. Select a tool on the temporary hotbar and use the Drop Item key (Q by default). The rotation tools turn by 22.5°, or 90° while sneaking. Nudge follows the direction you look, including up and down. Sneaking reverses the nudge. Set precision to ½ or ⅛ block and use Review to check coordinates or placement warnings. Use **Confirm placement** to save or **Cancel builder** to restore your hotbar. Moves and rotations offer a 30-second undo.
+
+The builder requires `cobblebet.admin` and is included with the free plugin. Existing Plus model skins still require Plus. Protection plugins can listen for and cancel `BuilderPlacementEvent` at the proposed destination.
 
 ## Building from source
 

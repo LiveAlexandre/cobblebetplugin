@@ -44,15 +44,25 @@ public final class PlinkoBoardManager implements Listener {
     public void create(Player player, String styleName, String name) {
         Style style = Style.parse(styleName); if (style == null) { player.sendMessage("§cChoose a valid Plinko style."); return; }
         if (!PremiumModels.allowed(player, style.id)) return;
-        Board board = new Board(nextId(), placement(player), style, cleanName(name), false); spawn(board); save();
-        player.sendMessage("§aCreated world Plinko board §f" + board.id + "§a.");
+        String cleanName = cleanName(name);
+        plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("plinko", null, cleanName, .78, 1.35,
+                location -> renderDraft(id -> new Board(id, location, style, cleanName, false)),
+                location -> PremiumModels.allowed(player, style.id) && install(new Board(nextId(), location, style, cleanName, false), null), null));
     }
-    public boolean moveHere(Player player, String id) { View view = available(player, id); if (view == null) return false; replace(view, new Board(view.board.id, placement(player), view.board.style, view.board.name, view.board.glowing)); return true; }
-    public boolean moveThere(Player player, String id) { View view = available(player, id); if (view == null) return false; Location location=targetPlacement(player); if(location==null){player.sendMessage("§cLook at a block within 30 blocks.");return false;} replace(view,new Board(view.board.id,location,view.board.style,view.board.name,view.board.glowing)); return true; }
+    public boolean moveHere(Player player, String id) {
+        return plugin.modelEditor.move(player, "plinko", id, true, 0);
+    }
+    public boolean moveThere(Player player, String id) {
+        return plugin.modelEditor.move(player, "plinko", id, false, 0);
+    }
     public boolean changeStyle(Player player, String id, String value) { View view = available(player, id); Style style = Style.parse(value); if (view == null) return false; if (style == null) { player.sendMessage("§cUnknown Plinko style."); return false; } if (!PremiumModels.allowed(player, style.id)) return false; replace(view, new Board(view.board.id, view.board.location.clone(), style, view.board.name, view.board.glowing)); return true; }
     public boolean toggleGlow(Player player, String id) { View view = available(player, id); if (view == null) return false; replace(view, new Board(view.board.id, view.board.location.clone(), view.board.style, view.board.name, !view.board.glowing)); return true; }
-    public boolean rotate(Player player, String id, int quarterTurns) { View view = available(player, id); if (view == null) return false; Location location = view.board.location.clone(); location.setYaw(Math.round((location.getYaw() + quarterTurns * 90f) / 90f) * 90f); replace(view, new Board(view.board.id, location, view.board.style, view.board.name, view.board.glowing)); return true; }
-    public boolean rotateByDegrees(Player player, String id, float degrees) { View view = available(player, id); if (view == null) return false; Location location = view.board.location.clone(); location.setYaw(Math.round((location.getYaw() + degrees) / 22.5f) * 22.5f); replace(view, new Board(view.board.id, location, view.board.style, view.board.name, view.board.glowing)); return true; }
+    public boolean rotate(Player player, String id, int quarterTurns) {
+        return rotateByDegrees(player, id, quarterTurns * 90f);
+    }
+    public boolean rotateByDegrees(Player player, String id, float degrees) {
+        return plugin.modelEditor.move(player, "plinko", id, false, degrees);
+    }
     public boolean rename(Player player, String id, String name) { View view = available(player, id); if (view == null) return false; replace(view, new Board(view.board.id, view.board.location.clone(), view.board.style, cleanName(name), view.board.glowing)); return true; }
     public boolean remove(Player player, String id) { View view = available(player, id); if (view == null) return false; view.remove(); boards.remove(view.board.id); activePlayers.remove(view.board.id); save(); return true; }
     public List<BoardSummary> summaries() { return boards.values().stream().map(view -> view.board.summary()).toList(); }
@@ -70,7 +80,7 @@ public final class PlinkoBoardManager implements Listener {
         TextDisplay title = text(board, point(board.location, 0, 5.02, .29), face, .43f, Color.fromARGB(0, 0, 0, 0)); title.text(Component.text(board.name, board.style.accent).decorate(TextDecoration.BOLD)); entities.add(title);
         TextDisplay status = text(board, point(board.location, 0, .15, .28), face, .28f, Color.fromARGB(0, 0, 0, 0)); entities.add(status);
         Location interactionAt = point(board.location, 0, .12, .29);
-        Interaction interaction = world.spawn(interactionAt, Interaction.class, entity -> { entity.setInteractionWidth(4.20f); entity.setInteractionHeight(5.05f); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, "open:" + board.id); PhysicalModelEntityCleaner.mark(plugin, entity, "plinko:" + board.id); }); entities.add(interaction);
+        Interaction interaction = BuilderPreviewEntities.spawn(interactionAt, Interaction.class, entity -> { entity.setInteractionWidth(4.20f); entity.setInteractionHeight(5.05f); entity.setResponsive(true); entity.setPersistent(true); entity.getPersistentDataContainer().set(key, PersistentDataType.STRING, "open:" + board.id); PhysicalModelEntityCleaner.mark(plugin, entity, "plinko:" + board.id); }); entities.add(interaction);
         View view = new View(board, status, entities); boards.put(board.id, view); reset(view);
     }
 
@@ -141,13 +151,42 @@ public final class PlinkoBoardManager implements Listener {
     public void cancel(String id, UUID player) { if (player.equals(activePlayers.get(id))) { activePlayers.remove(id); View view = find(id); if (view != null) reset(view); } }
     public void clearAll() { plugin.tableAccess.clearGame("plinko"); boards.values().forEach(View::remove); boards.clear(); activePlayers.clear(); }
 
-    public boolean createPreviewed(Player player) {
-        if (!Main.premiumEnabled || !player.hasPermission("cobblebet.admin")) return false;
-        Location location = targetPlacement(player);
-        if (location == null) return false;
-        spawn(new Board(nextId(), location, Style.CLASSIC, "PLINKO", false));
-        save();
-        return true;
+    public me.cobbleBet.gui.BuilderDraft moveDraft(Player player, String id) {
+        View view = find(id);
+        if (view == null) return null;
+        Board source = view.board;
+        return new me.cobbleBet.gui.BuilderDraft("plinko", source.id, source.name, .78, 1.35,
+                location -> renderDraft(previewId -> new Board(previewId, location, source.style, source.name, source.glowing)),
+                location -> {
+                    View current = find(id);
+                    if (current == null || !(available(player, id) != null)) return false;
+                    Board original = current.board;
+                    return install(new Board(original.id, location, original.style, original.name, original.glowing), original);
+                }, () -> {
+                    View current = find(id);
+                    return current == null ? null : current.board.location.clone();
+                });
+    }
+
+    private void renderDraft(java.util.function.Function<String, Board> model) {
+        String temporaryId = nextId();
+        try { spawn(model.apply(temporaryId)); }
+        finally { boards.remove(temporaryId); }
+    }
+
+    private boolean install(Board model, Board previous) {
+        try {
+            spawn(model);
+            save();
+            if (previous != null) plugin.tableAccess.clear("plinko", previous.id);
+            return true;
+        } catch (RuntimeException error) {
+            View failed = boards.remove(model.id);
+            if (failed != null) failed.remove();
+            if (previous != null) spawn(previous);
+            plugin.getLogger().warning("Could not save plinko placement: " + error.getMessage());
+            return false;
+        }
     }
     private void reset(View view) { view.animationGeneration++; clearBalls(view); renderLayout(view, 12, List.of()); view.status.text(Component.text("RIGHT CLICK TO DROP", NamedTextColor.WHITE).decorate(TextDecoration.BOLD)); }
 
@@ -211,14 +250,11 @@ public final class PlinkoBoardManager implements Listener {
     private View available(Player player, String id) { View view = find(id); if (view == null) { player.sendMessage("§cNo Plinko board exists with ID §f" + id + "§c."); return null; } if (activePlayers.containsKey(view.board.id)) { player.sendMessage("§cWait for the current Plinko ball to finish first."); return null; } return view; }
     private void replace(View old, Board board) { plugin.tableAccess.clear("plinko", old.board.id); old.remove(); boards.remove(old.board.id); spawn(board); save(); }
     private View find(String id) { return id == null ? null : boards.get(id.toLowerCase(Locale.ROOT)); }
-    private Location placement(Player player) { Location location = player.getLocation().clone(); location.setPitch(0); location.setYaw(Math.round(location.getYaw() / 22.5f) * 22.5f); location.setY(Math.floor(location.getY()) + .78); return location; }
-    private Location targetPlacement(Player player) { var target=player.getTargetBlockExact(30,org.bukkit.FluidCollisionMode.NEVER); if(target==null)return null; Location location=target.getLocation().add(.5,1.78,.5); location.setYaw(Math.round(facingYaw(location,player.getLocation())/22.5f)*22.5f); return location; }
-    private float facingYaw(Location from,Location to) { return(float)Math.toDegrees(Math.atan2(-(to.getX()-from.getX()),to.getZ()-from.getZ())); }
     private org.bukkit.util.Vector direction(float yaw) { double radians = Math.toRadians(yaw); return new org.bukkit.util.Vector(-Math.sin(radians), 0, Math.cos(radians)); }
     private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }
-    private BlockDisplay block(Board board, Location at, float yaw, Material material, float width, float height, float depth) { return at.getWorld().spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, board); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
-    private TextDisplay text(Board board, Location at, float yaw, float scale, Color background) { return at.getWorld().spawn(at, TextDisplay.class, entity -> { display(entity, board); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(background); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
-    private ItemDisplay item(Board board, Location at, float yaw, Material material, float scale) { return at.getWorld().spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, board); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private BlockDisplay block(Board board, Location at, float yaw, Material material, float width, float height, float depth) { return BuilderPreviewEntities.spawn(at, BlockDisplay.class, entity -> { entity.setBlock(material.createBlockData()); display(entity, board); entity.setRotation(yaw, 0); entity.setTransformation(new Transformation(new Vector3f(-width / 2, -height / 2, -depth / 2), new Quaternionf(), new Vector3f(width, height, depth), new Quaternionf())); }); }
+    private TextDisplay text(Board board, Location at, float yaw, float scale, Color background) { return BuilderPreviewEntities.spawn(at, TextDisplay.class, entity -> { display(entity, board); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setAlignment(TextDisplay.TextAlignment.CENTER); entity.setShadowed(true); entity.setSeeThrough(false); entity.setBackgroundColor(background); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
+    private ItemDisplay item(Board board, Location at, float yaw, Material material, float scale) { return BuilderPreviewEntities.spawn(at, ItemDisplay.class, entity -> { entity.setItemStack(new ItemStack(material)); display(entity, board); entity.setBillboard(Display.Billboard.FIXED); entity.setRotation(yaw, 0); entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED); entity.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale), new Quaternionf())); }); }
     private void display(Display display, Board board) { display.setPersistent(true); display.setViewRange(1.8f); display.setGlowing(board.glowing); PhysicalModelEntityCleaner.mark(plugin, display, "plinko:" + board.id); if (board.glowing) display.setGlowColorOverride(board.style.glow); }
     private String nextId() { String id; do { id = UUID.randomUUID().toString().substring(0, 6).toLowerCase(Locale.ROOT); } while (boards.containsKey(id)); return id; }
     private double number(Object value) { return value instanceof Number number ? number.doubleValue() : Double.parseDouble(String.valueOf(value)); }
