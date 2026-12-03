@@ -97,7 +97,7 @@ Use `/cobblebet game` to manage them without memorizing the full command syntax.
 
 Use `/cobble build` for a new Classic model, or choose the style and game options in the owner menu first. Shift-right-click an existing model for **Move model**, **Adjust in place**, and **Repair model**. If its display is missing, use `/cobble model <game> <id>` to open the same editor.
 
-The preview is visible to the builder. Aim at a block and right-click to lock the anchor. Select a tool on the temporary hotbar and use the Drop Item key (Q by default). The rotation tools turn by 22.5°, or 90° while sneaking. Nudge follows the direction you look, including up and down. Sneaking reverses the nudge. Set precision to ½ or ⅛ block and use Review to check coordinates or placement warnings. Use **Confirm placement** to save or **Cancel builder** to restore your hotbar. Moves and rotations offer a 30-second undo.
+The preview is visible to the builder. Aim at a block and use **Pick Spot** (slot 1) to lock it. Right-click or press your Drop Item key (Q by default) to use a selected tool. The action bar shows controls or a placement warning. Use **Save Placement** (slot 8) to place the model or **Cancel** (slot 9) to exit. Either action restores your hotbar. Moves and rotations offer a 30-second undo.
 
 The builder requires `cobblebet.admin` and is included with the free plugin. Existing Plus model skins still require Plus. Protection plugins can listen for and cancel `BuilderPlacementEvent` at the proposed destination.
 

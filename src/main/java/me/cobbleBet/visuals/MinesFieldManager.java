@@ -19,14 +19,14 @@ import java.util.*;
 public final class MinesFieldManager implements Listener {
     private final Main plugin;private final NamespacedKey key;private final Map<String,View> fields=new LinkedHashMap<>();private final Map<String,UUID> activePlayers=new HashMap<>();
     public MinesFieldManager(Main plugin){this.plugin=plugin;this.key=new NamespacedKey(plugin,"mines_field");}
-    public void load(){clearAll();for(Map<?,?> row:plugin.getDataStore().getMapList("physicalGames.mines.fields"))try{World world=Bukkit.getWorld(String.valueOf(row.get("world")));Style style=Style.parse(String.valueOf(row.get("style")));Layout layout=Layout.parse(String.valueOf(row.get("layout")));PlayMode mode=PlayMode.parse(String.valueOf(row.get("playMode")));if(world==null||style==null)continue;style=PremiumModels.loaded(style,Style.CLASSIC);if(layout==null)layout=Layout.HORIZONTAL;if(mode==null)mode=PlayMode.GUI;float yaw=Math.round((float)num(row.get("yaw"))/22.5f)*22.5f;spawn(new Field(String.valueOf(row.get("id")),new Location(world,num(row.get("x")),num(row.get("y")),num(row.get("z")),yaw,0),style,layout,mode,String.valueOf(row.get("name"))));}catch(RuntimeException e){plugin.getLogger().warning("Skipped an invalid Mines field: "+e.getMessage());}}
+    public void load(){clearAll();for(Map<?,?> row:plugin.getDataStore().getMapList("physicalGames.mines.fields"))try{World world=Bukkit.getWorld(String.valueOf(row.get("world")));Style style=Style.parse(String.valueOf(row.get("style")));Layout layout=Layout.parse(String.valueOf(row.get("layout")));PlayMode mode=PlayMode.parse(String.valueOf(row.get("playMode")));if(world==null||style==null)continue;style=PremiumModels.loaded(style,Style.CLASSIC);if(layout==null)layout=Layout.HORIZONTAL;if(mode==null)mode=PlayMode.GUI;float yaw=Math.round((float)num(row.get("yaw"))/22.5f)*22.5f;spawn(new Field(String.valueOf(row.get("id")),new Location(world,num(row.get("x")),num(row.get("y")),num(row.get("z")),yaw,0),style,layout,mode,modelName(String.valueOf(row.get("name")))));}catch(RuntimeException e){plugin.getLogger().warning("Skipped an invalid Mines field: "+e.getMessage());}}
     public void create(Player p, String styleName, String layoutName, String modeName, String name) {
         Style style = Style.parse(styleName);
         Layout layout = Layout.parse(layoutName);
         PlayMode mode = PlayMode.parse(modeName);
         if (style == null || layout == null || mode == null) { p.sendMessage("§cChoose a valid Mines style, layout, and play mode."); return; }
         if (!PremiumModels.allowed(p, style.id)) return;
-        String cleanName = name == null || name.isBlank() ? "MINES" : name.substring(0, Math.min(28, name.length()));
+        String cleanName = modelName(name);
         plugin.modelEditor.begin(p, new me.cobbleBet.gui.BuilderDraft("mines", null, cleanName, .03, layout == Layout.VERTICAL ? 1.1 : 4.8,
                 location -> renderDraft(id -> new Field(id, location, style, layout, mode, cleanName)),
                 location -> PremiumModels.allowed(p, style.id) && install(new Field(nextId(), location, style, layout, mode, cleanName), null), null));
@@ -100,9 +100,25 @@ public final class MinesFieldManager implements Listener {
     }
     private void replace(View old,Field field){old.remove();fields.remove(old.field.id);spawn(field);save();}private View find(String id){return id==null?null:fields.get(id.toLowerCase(Locale.ROOT));}private boolean missing(Player p,String id){p.sendMessage("§cNo Mines field exists with ID §f"+id+"§c.");return false;}
 
+    private static String modelName(String name) {
+        if (name == null || name.isBlank() || name.equals("null") || name.equals("MINES")) return "Gemvault Grid";
+        return name.substring(0, Math.min(28, name.length()));
+    }
+
     private void spawn(Field field){World world=field.location.getWorld();if(world==null)return;View duplicate=fields.remove(field.id);if(duplicate!=null){duplicate.remove();plugin.getLogger().warning("Removed a duplicate Mines model with ID "+field.id+".");}float face=field.location.getYaw()+180;List<Entity> entities=new ArrayList<>();List<BlockDisplay> tiles=new ArrayList<>();
         if(field.layout==Layout.HORIZONTAL){entities.add(block(world,point(field.location,0,.72,0),face,field.style.base,2.9f,.18f,2.9f));entities.add(block(world,point(field.location,0,.84,0),face,field.style.frame,3.04f,.08f,3.04f));for(double x:new double[]{-1.18,1.18})for(double z:new double[]{-1.18,1.18})entities.add(block(world,point(field.location,x,.35,z),face,field.style.leg,.18f,.70f,.18f));}
         else{entities.add(block(world,point(field.location,0,1.72,0),face,field.style.base,2.9f,2.9f,.16f));entities.add(block(world,point(field.location,0,3.20,.01),face,field.style.frame,3.08f,.16f,.28f));entities.add(block(world,point(field.location,0,.24,.01),face,field.style.frame,3.08f,.16f,.28f));for(double x:new double[]{-1.44,1.44})entities.add(block(world,point(field.location,x,1.72,.01),face,field.style.frame,.16f,3.08f,.28f));for(double x:new double[]{-.95,.95}){entities.add(block(world,point(field.location,x,.12,.05),face,field.style.leg,.18f,.24f,.18f));entities.add(block(world,point(field.location,x,.04,.05),face,field.style.frame,.58f,.08f,.44f));}}
+        if (field.layout == Layout.HORIZONTAL) {
+            for (double side : new double[]{-1.39, 1.39}) {
+                entities.add(block(world, point(field.location, side, .93, 0), face, field.style.frame, .12f, .13f, 2.88f));
+                entities.add(block(world, point(field.location, 0, .93, side), face, field.style.frame, 2.66f, .13f, .12f));
+            }
+        }
+        for (double side : new double[]{-1.36, 1.36}) {
+            Location lamp = field.layout == Layout.HORIZONTAL ? point(field.location, side, 1.02, 1.35)
+                    : point(field.location, side, 3.20, .16);
+            entities.add(block(world, lamp, face, field.style.safe, .13f, .13f, .13f));
+        }
         for(int n=0;n<25;n++){final int tileIndex=n;int row=n/5,col=n%5;Location at=field.layout==Layout.HORIZONTAL?point(field.location,(col-2)*.52,.91,(row-2)*.52):point(field.location,(col-2)*.52,1.72+(2-row)*.52,.13);BlockDisplay tile=block(world,at,face,field.style.hidden,.43f,field.layout==Layout.HORIZONTAL?.045f:.43f,field.layout==Layout.HORIZONTAL?.43f:.045f);tiles.add(tile);entities.add(tile);Interaction hit=BuilderPreviewEntities.spawn(at,Interaction.class,e->{e.setInteractionWidth(.41f);e.setInteractionHeight(field.layout==Layout.HORIZONTAL?.26f:.41f);e.setResponsive(true);e.setPersistent(true);e.getPersistentDataContainer().set(key,PersistentDataType.STRING,"tile:"+field.id+":"+tileIndex);});entities.add(hit);}
         Location labelAt=field.layout==Layout.HORIZONTAL?point(field.location,0,1.20,1.50):point(field.location,0,3.20,.22);TextDisplay status=text(world,labelAt,face,field.layout==Layout.HORIZONTAL?.40f:.40f);entities.add(status);
         Location cashAt=field.layout==Layout.HORIZONTAL?point(field.location,-1.02,.56,1.68):point(field.location,0,.24,.22);TextDisplay cash=text(world,cashAt,face,field.layout==Layout.HORIZONTAL?.34f:.42f);entities.add(cash);Interaction action=BuilderPreviewEntities.spawn(cashAt,Interaction.class,e->{e.setInteractionWidth(field.layout==Layout.HORIZONTAL?1.35f:1.05f);e.setInteractionHeight(field.layout==Layout.HORIZONTAL?.46f:.28f);e.setResponsive(true);e.setPersistent(true);e.getPersistentDataContainer().set(key,PersistentDataType.STRING,(field.mode==PlayMode.WORLD?"cashout:":"open:")+field.id);});entities.add(action);

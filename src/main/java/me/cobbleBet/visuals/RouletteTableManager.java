@@ -175,8 +175,14 @@ public final class RouletteTableManager implements Listener {
         for (double right : new double[]{-1.78, 1.78}) for (double forward : new double[]{-1.22, 1.22})
             structure.add(block(table, point(table.location, right, .31, forward), face, table.style.leg, .24f, .72f, .24f));
 
-        // One plain circle of separate pockets. Each square is evenly spaced
-        // and rotated toward the wheel center.
+        structure.add(block(table, point(table.location, -1.05, .866, -.25), face,
+                table.style.rail, 1.44f, .065f, 1.44f));
+        for (int segment = 0; segment < 12; segment++) {
+            double angle = segment * Math.PI / 6;
+            structure.add(block(table, point(table.location, -1.05 + Math.sin(angle) * .85, .91, -.25 + Math.cos(angle) * .85),
+                    face + (float) Math.toDegrees(angle), table.style.trim, .45f, .075f, .065f));
+        }
+        // Each pocket stays visible inside the raised trim ring.
         for (int pocket = 0; pocket < 19; pocket++) {
             double angle = pocket * Math.PI * 2 / 19;
             double right = -1.05 + Math.sin(angle) * .70;
@@ -201,7 +207,8 @@ public final class RouletteTableManager implements Listener {
         structure.add(flatLabel(table, point(table.location, .98, .965, -.72), face, .17f, "RED", NamedTextColor.WHITE));
         structure.add(flatLabel(table, point(table.location, .98, .965, -.30), face, .17f, "BLACK", NamedTextColor.WHITE));
         structure.add(flatLabel(table, point(table.location, .98, .965, .12), face, .17f, "ZERO", NamedTextColor.DARK_GREEN));
-        structure.add(flatLabel(table, point(table.location, .98, .965, .66), face, .13f, "SNEAK TO PREVIEW", NamedTextColor.GRAY));
+        structure.add(block(table, point(table.location, .98, .94, .60), face,
+                table.style.trim, 1.45f, .02f, .025f));
 
         TextDisplay title = text(table, point(table.location, 0, .66, 1.70), face, .54f);
         title.text(Component.text(table.name, table.style.accent).decorate(TextDecoration.BOLD)); structure.add(title);
@@ -285,7 +292,7 @@ public final class RouletteTableManager implements Listener {
     private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }
     private org.bukkit.util.Vector direction(float yaw) { double radians = Math.toRadians(yaw); return new org.bukkit.util.Vector(-Math.sin(radians), 0, Math.cos(radians)); }
     private double number(Object value) { return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value)); }
-    private String cleanName(String name) { return name == null || name.isBlank() || name.equals("null") ? "ROULETTE" : name.substring(0, Math.min(28, name.length())); }
+    private String cleanName(String name) { return name == null || name.isBlank() || (name.equals("null") || name.equals("ROULETTE")) ? "Obsidian Wheel" : name.substring(0, Math.min(28, name.length())); }
     private String nextId() { String id; do { id = UUID.randomUUID().toString().substring(0, 6).toLowerCase(Locale.ROOT); } while (tables.containsKey(id)); return id; }
     private String format(double value) { return new java.text.DecimalFormat("#,##0.##").format(value); }
 

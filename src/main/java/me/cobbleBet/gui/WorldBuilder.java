@@ -65,8 +65,8 @@ final class WorldBuilder implements Listener {
                 player.closeInventory();
                 hotbar.install(player);
                 sessions.put(player.getUniqueId(), new Session(draft, original, initial, player.getLocation().getYaw(), player.getWorld().getUID()));
-                player.sendMessage(Component.text("Builder · " + draft.name(), NamedTextColor.GOLD)
-                        .append(Component.text("  Right-click to lock your anchor. Select a tool and press Q to use it.", NamedTextColor.WHITE)));
+                player.sendMessage(Component.text(draft.name() + " builder", NamedTextColor.GOLD)
+                        .append(Component.text(" · Right-click or use your Drop key on a tool.", NamedTextColor.GRAY)));
             } catch (RuntimeException error) {
                 restore(player);
                 player.sendMessage("§cCould not start the builder.");
@@ -120,7 +120,7 @@ final class WorldBuilder implements Listener {
         Location destination = destination(player, session);
         if (destination == null || !usableLocation(player, destination)) {
             if (session.ghost != null) { session.ghost.remove(); session.ghost = null; }
-            player.sendActionBar(Component.text("Aim at a nearby surface · Q on Cancel to exit", NamedTextColor.GRAY));
+            showHint(player, session, session.locked == null ? null : "Move closer to your locked spot", NamedTextColor.YELLOW);
             return;
         }
         if (session.ghost == null || !session.ghost.usable()) {
@@ -130,14 +130,39 @@ final class WorldBuilder implements Listener {
         }
         if (!destination.equals(session.lastPose) || System.currentTimeMillis() >= session.checkAgain) {
             session.blocker = session.ghost.blocking(destination, session.draft.game(), session.draft.id(), marker);
-            session.ghost.move(destination, session.blocker != null);
+            session.ghost.move(destination, session.blocker != null, session.locked != null);
             session.lastPose = destination;
             session.checkAgain = System.currentTimeMillis() + 800;
         }
-        boolean access = session.ghost.showControls(player, destination, session.draft.depth(), session.draft.heightOffset());
-        if (session.blocker != null) player.sendActionBar(Component.text(session.blocker, NamedTextColor.RED));
-        else if (!access) player.sendActionBar(Component.text("Check player clearance by the yellow marker", NamedTextColor.YELLOW));
-        else player.sendActionBar(Component.text(session.locked == null ? "Aim · Right-click to lock" : "Anchor locked · Select a tool and press Q", NamedTextColor.AQUA));
+        boolean access = session.ghost.showFrontMarker(player, destination, session.draft.depth(), session.draft.heightOffset());
+        String issue = session.blocker != null ? session.blocker : access ? null : "Check the yellow marker for player clearance";
+        showHint(player, session, issue, session.blocker != null ? NamedTextColor.RED : NamedTextColor.YELLOW);
+    }
+
+    private static void showHint(Player player, Session session, String issue, NamedTextColor issueColor) {
+        BuilderHotbar.Tool tool = BuilderHotbar.Tool.values()[player.getInventory().getHeldItemSlot()];
+        String hint = switch (tool) {
+            case AIM -> session.locked == null ? "Aim at the floor and use this tool" : "Ready to place · 8 Save · 9 Cancel";
+            case LEFT, RIGHT -> "Right-click to turn · Sneak for 90°";
+            case NUDGE -> session.locked == null ? "Lock a spot with tool 1 first" : "Look where you want to move and right-click";
+            case PRECISION -> "Nudge size: " + (session.step == .5 ? "½ block" : "⅛ block") + " · Right-click to switch";
+            case ALIGN -> "Alignment: " + switch (session.alignment) {
+                case 1 -> "Front";
+                case 2 -> "Back";
+                default -> "Center";
+            } + " · Right-click to switch";
+            case REVIEW -> "Right-click for coordinates and rotation";
+            case CONFIRM -> session.locked == null ? "Lock a spot with tool 1 first" : "Right-click to save";
+            case CANCEL -> "Right-click to leave the builder";
+        };
+        Component bar = issue != null && tool != BuilderHotbar.Tool.CANCEL
+                ? Component.text(issue, issueColor)
+                : Component.text(tool.label + " · ", tool.color).append(Component.text(hint, NamedTextColor.WHITE));
+        long now = System.currentTimeMillis();
+        if (bar.equals(session.lastHint) && now < session.refreshHint) return;
+        player.sendActionBar(bar);
+        session.lastHint = bar;
+        session.refreshHint = now + 1_500;
     }
 
     private static boolean usableLocation(Player player, Location destination) {
@@ -181,13 +206,11 @@ final class WorldBuilder implements Listener {
         if (session == null) return;
         boolean permitted = event.useInteractedBlock() != org.bukkit.event.Event.Result.DENY;
         event.setCancelled(true);
-        if (event.getHand() == EquipmentSlot.HAND && event.getAction() == Action.RIGHT_CLICK_BLOCK && permitted
-                && event.getClickedBlock() != null && player.hasPermission("cobblebet.admin")) {
-            session.locked = center(event.getClickedBlock(), session.draft.heightOffset());
-            session.offset.zero();
-            session.until = System.currentTimeMillis() + SESSION_MS;
-            MenuTheme.sound(plugin, player, Sound.BLOCK_NOTE_BLOCK_HAT, .35f, 1.3f);
-        }
+        if (event.getHand() != EquipmentSlot.HAND
+                || (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.RIGHT_CLICK_AIR)) return;
+        BuilderHotbar.Tool tool = hotbar.control(event.getItem());
+        if (tool == BuilderHotbar.Tool.AIM && session.locked == null && event.getAction() == Action.RIGHT_CLICK_BLOCK && !permitted) return;
+        queueTool(player, session, tool, event.getClickedBlock());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -202,37 +225,51 @@ final class WorldBuilder implements Listener {
         BuilderHotbar.Tool tool = hotbar.control(event.getItemDrop().getItemStack());
         if (session == null && tool == null) return;
         event.setCancelled(true);
-        if (session == null || tool == null || !player.hasPermission("cobblebet.admin") || session.queued) return;
+        if (session != null) queueTool(player, session, tool, null);
+    }
+
+    private void queueTool(Player player, Session session, BuilderHotbar.Tool tool, Block clicked) {
+        if (tool == null || session.queued || !player.hasPermission("cobblebet.admin")) return;
+        Block block = clicked;
+        if (tool == BuilderHotbar.Tool.AIM && session.locked == null && block == null) {
+            block = player.getTargetBlockExact((int) REACH, FluidCollisionMode.NEVER);
+        }
+        Location pickedSpot = block == null ? null : center(block, session.draft.heightOffset());
         session.queued = true;
-        // Bukkit first needs to return the cancelled drop to its original slot.
+        // Bukkit needs to finish the interaction or restore the cancelled drop first.
         Bukkit.getScheduler().runTask(plugin, () -> {
             session.queued = false;
             if (sessions.get(player.getUniqueId()) != session || !player.isOnline() || !player.hasPermission("cobblebet.admin")) return;
-            execute(player, session, tool);
+            execute(player, session, tool, pickedSpot);
         });
     }
 
-    private void execute(Player player, Session session, BuilderHotbar.Tool tool) {
+    private void execute(Player player, Session session, BuilderHotbar.Tool tool, Location pickedSpot) {
         session.until = System.currentTimeMillis() + SESSION_MS;
         switch (tool) {
-            case AIM -> { session.locked = null; session.offset.zero(); }
+            case AIM -> {
+                if (session.locked != null) {
+                    session.locked = null;
+                    session.offset.zero();
+                    session.lastPose = null;
+                    return;
+                }
+                if (pickedSpot == null || !usableLocation(player, pickedSpot)) return;
+                session.locked = pickedSpot;
+                session.lastPose = null;
+                MenuTheme.sound(plugin, player, Sound.BLOCK_NOTE_BLOCK_HAT, .35f, 1.3f);
+            }
             case LEFT, RIGHT -> session.yaw += (tool == BuilderHotbar.Tool.LEFT ? -1 : 1) * (player.isSneaking() ? 90 : 22.5f);
             case NUDGE -> {
-                if (session.locked == null) { message(player, "Right-click a surface before nudging."); return; }
+                if (session.locked == null) { message(player, "Use Pick Spot before nudging."); return; }
                 Vector gaze = player.getEyeLocation().getDirection();
                 double delta = session.step * (player.isSneaking() ? -1 : 1);
                 if (Math.abs(gaze.getY()) >= .55) session.offset.setY(session.offset.getY() + Math.signum(gaze.getY()) * delta);
                 else if (Math.abs(gaze.getX()) > Math.abs(gaze.getZ())) session.offset.setX(session.offset.getX() + Math.signum(gaze.getX()) * delta);
                 else session.offset.setZ(session.offset.getZ() + Math.signum(gaze.getZ()) * delta);
             }
-            case PRECISION -> {
-                session.step = session.step == .5 ? .125 : .5;
-                message(player, "Nudge precision: " + (session.step == .5 ? "½ block" : "⅛ block"));
-            }
-            case ALIGN -> {
-                session.alignment = (session.alignment + 1) % 3;
-                message(player, "Anchor alignment: " + switch (session.alignment) { case 1 -> "front"; case 2 -> "back"; default -> "center"; });
-            }
+            case PRECISION -> session.step = session.step == .5 ? .125 : .5;
+            case ALIGN -> session.alignment = (session.alignment + 1) % 3;
             case REVIEW -> review(player, session);
             case CONFIRM -> confirm(player, session);
             case CANCEL -> { finish(player); message(player, "Placement cancelled. Your hotbar was restored."); }
@@ -245,11 +282,11 @@ final class WorldBuilder implements Listener {
         message(player, String.format(Locale.ROOT, "%s · %.3f, %.3f, %.3f · Facing %.1f°",
                 session.draft.name(), at.getX(), at.getY(), at.getZ(), Location.normalizeYaw(at.getYaw())));
         if (session.blocker != null) player.sendMessage("§c" + session.blocker);
-        if (session.locked == null) message(player, "Right-click to lock the anchor, then use Confirm.");
+        if (session.locked == null) message(player, "Use Pick Spot to lock the preview, then Save Placement.");
     }
 
     private void confirm(Player player, Session session) {
-        if (session.locked == null) { message(player, "Right-click a surface to lock the anchor first."); return; }
+        if (session.locked == null) { message(player, "Use Pick Spot to lock the preview first."); return; }
         Location location = destination(player, session);
         if (location == null || !usableLocation(player, location)) { message(player, "Move within range of your anchor."); return; }
         if (session.draft.moving() && !Objects.equals(session.original, session.draft.current().get())) {
@@ -373,7 +410,8 @@ final class WorldBuilder implements Listener {
         Location locked, lastPose;
         BuilderGhost ghost;
         String blocker;
-        long until = System.currentTimeMillis() + SESSION_MS, checkAgain;
+        Component lastHint;
+        long until = System.currentTimeMillis() + SESSION_MS, checkAgain, refreshHint;
         double step = .5;
         float yaw;
         int alignment;

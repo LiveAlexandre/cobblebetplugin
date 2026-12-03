@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class ModelEditor implements Listener {
-    private static final Map<Integer, String> GAME_SLOTS = Map.of(10,"coinflip", 11,"blackjack", 13,"mines", 15,"plinko", 16,"roulette");
+    private static final Map<Integer, String> GAME_SLOTS = Map.of(11, "coinflip", 12, "blackjack", 13, "mines", 14, "plinko", 15, "roulette");
     private final Main plugin;
     private final NamespacedKey marker;
     private final WorldBuilder builder;
@@ -74,13 +74,12 @@ public final class ModelEditor implements Listener {
         if (!canEdit(player)) return;
         View view = new View(null, null);
         Inventory inventory = inventory(view, "CobbleBet · Build a game");
-        inventory.setItem(4, MenuTheme.item(Material.COMPASS, "Choose a model", NamedTextColor.GOLD, "Classic models use the free builder."));
-        inventory.setItem(10, MenuTheme.item(Material.GOLD_NUGGET, "Coinflip board", NamedTextColor.GOLD));
-        inventory.setItem(11, MenuTheme.item(Material.PAPER, "Blackjack table", NamedTextColor.GREEN));
-        inventory.setItem(13, MenuTheme.item(Material.TNT, "Mines field", NamedTextColor.AQUA));
-        inventory.setItem(15, MenuTheme.item(Material.SLIME_BALL, "Plinko board", NamedTextColor.LIGHT_PURPLE));
-        inventory.setItem(16, MenuTheme.item(Material.RED_CONCRETE, "Roulette table", NamedTextColor.RED));
-        inventory.setItem(22, MenuTheme.item(Material.WRITABLE_BOOK, "Game options", NamedTextColor.WHITE, "Open Games to choose a style, layout, or play mode."));
+        inventory.setItem(11, MenuTheme.item(Material.GOLD_NUGGET, "The Gilded Flip", NamedTextColor.GOLD, "Coinflip · Freestanding market board"));
+        inventory.setItem(12, MenuTheme.item(Material.PAPER, "Velvet Twenty-One", NamedTextColor.LIGHT_PURPLE, "Blackjack · Double-pedestal card table"));
+        inventory.setItem(13, MenuTheme.item(Material.TNT, "Gemvault Grid", NamedTextColor.GREEN, "Mines · Inlaid tile cabinet"));
+        inventory.setItem(14, MenuTheme.item(Material.SLIME_BALL, "Prism Drop", NamedTextColor.AQUA, "Plinko · Glass-trimmed drop tower"));
+        inventory.setItem(15, MenuTheme.item(Material.RED_CONCRETE, "Obsidian Wheel", NamedTextColor.RED, "Roulette · Raised wheel and betting rail"));
+        inventory.setItem(22, MenuTheme.item(Material.WRITABLE_BOOK, "Game settings", NamedTextColor.GRAY, "Choose a style, layout, or play mode."));
         player.openInventory(inventory);
     }
 
@@ -105,8 +104,8 @@ public final class ModelEditor implements Listener {
         View view = new View(game, id);
         Inventory inventory = inventory(view, "CobbleBet · Edit model");
         inventory.setItem(4, MenuTheme.item(Material.ARMOR_STAND, draft.name(), NamedTextColor.GOLD, game + " · " + id));
-        inventory.setItem(10, MenuTheme.item(Material.COMPASS, "Move model", NamedTextColor.AQUA, "Aim, anchor, adjust, and confirm."));
-        inventory.setItem(13, MenuTheme.item(Material.REPEATER, "Adjust in place", NamedTextColor.WHITE, "Start with the current anchor locked."));
+        inventory.setItem(10, MenuTheme.item(Material.COMPASS, "Move model", NamedTextColor.AQUA, "Preview a new spot before moving."));
+        inventory.setItem(13, MenuTheme.item(Material.REPEATER, "Adjust in place", NamedTextColor.WHITE, "Rotate or nudge from the current spot."));
         inventory.setItem(16, MenuTheme.item(Material.ANVIL, "Repair model", NamedTextColor.GREEN, "Rebuild at its saved location."));
         inventory.setItem(22, MenuTheme.item(Material.WRITABLE_BOOK, "Table rules · Plus", NamedTextColor.GOLD, "Configure public, VIP, or practice access."));
         player.openInventory(inventory);

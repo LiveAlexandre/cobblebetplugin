@@ -8,11 +8,10 @@ import org.joml.Vector3f;
 
 import java.util.*;
 
-/** Owner-only display geometry. Interaction entities are used as marker locations and removed. */
+/** Owner-only display geometry. Preview interactions are removed before rendering. */
 final class BuilderGhost {
     private final Location origin;
     private final List<Part> displays = new ArrayList<>();
-    private final List<Vector> controls = new ArrayList<>();
     private final List<Vector> samples = new ArrayList<>();
     private final Set<UUID> ghostIds = new HashSet<>();
 
@@ -21,7 +20,6 @@ final class BuilderGhost {
         for (Entity entity : entities) {
             Location at = entity.getLocation();
             Vector offset = at.toVector().subtract(origin.toVector());
-            if (entity instanceof Interaction) controls.add(offset.clone().add(new Vector(0, .15, 0)));
             if (!(entity instanceof Display display)) { entity.remove(); continue; }
             ghostIds.add(display.getUniqueId());
             if (display instanceof TextDisplay text) {
@@ -54,7 +52,7 @@ final class BuilderGhost {
 
     boolean usable() { return !displays.isEmpty() && displays.stream().allMatch(part -> part.display.isValid()); }
 
-    void move(Location destination, boolean blocked) {
+    void move(Location destination, boolean blocked, boolean locked) {
         double angle = angle(destination);
         float yaw = destination.getYaw() - origin.getYaw();
         for (Part part : displays) {
@@ -62,7 +60,7 @@ final class BuilderGhost {
             at.setYaw(part.yaw + yaw);
             at.setPitch(part.pitch);
             if (!at.equals(part.display.getLocation())) part.display.teleport(at);
-            part.display.setGlowColorOverride(blocked ? Color.RED : Color.AQUA);
+            part.display.setGlowColorOverride(blocked ? Color.RED : locked ? Color.LIME : Color.AQUA);
         }
     }
 
@@ -100,12 +98,11 @@ final class BuilderGhost {
                 && (parts[1].equals(id) || parts.length >= 3 && parts[2].equals(id));
     }
 
-    boolean showControls(Player owner, Location destination, double depth, double heightOffset) {
-        double angle = angle(destination);
+    boolean showFrontMarker(Player owner, Location destination, double depth, double heightOffset) {
+        double angle = Math.toRadians(-destination.getYaw());
         var dust = new Particle.DustOptions(Color.YELLOW, 1f);
-        for (Vector control : controls) owner.spawnParticle(Particle.DUST, point(destination, control, angle), 1, dust);
         // The build anchor can sit above the floor on models such as Plinko.
-        Location standing = point(destination, new Vector(0, .12 - heightOffset, -depth / 2 - .65), Math.toRadians(-destination.getYaw()));
+        Location standing = point(destination, new Vector(0, .12 - heightOffset, -depth / 2 - .65), angle);
         for (double offset : new double[]{-.25, 0, .25}) owner.spawnParticle(Particle.DUST,
                 standing.clone().add(Math.cos(angle) * offset, 0, Math.sin(angle) * offset), 1, dust);
         return standing.getBlock().isPassable() && standing.clone().add(0, 1, 0).getBlock().isPassable();

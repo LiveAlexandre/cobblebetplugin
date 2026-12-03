@@ -43,7 +43,7 @@ public final class BlackjackTableManager implements Listener {
                 if (mode == null) mode = PlayMode.GUI;
                 float yaw = Math.round((float) number(map.get("yaw")) / 22.5f) * 22.5f;
                 boolean glowing = Boolean.parseBoolean(String.valueOf(map.get("glowing")));
-                spawn(new Table(String.valueOf(map.get("id")), new Location(world, number(map.get("x")), number(map.get("y")), number(map.get("z")), yaw, 0), style, mode, String.valueOf(map.get("name")), glowing));
+                spawn(new Table(String.valueOf(map.get("id")), new Location(world, number(map.get("x")), number(map.get("y")), number(map.get("z")), yaw, 0), style, mode, cleanName(String.valueOf(map.get("name"))), glowing));
             } catch (RuntimeException error) {
                 plugin.getLogger().warning("Skipped an invalid Blackjack table: " + error.getMessage());
             }
@@ -180,7 +180,11 @@ public final class BlackjackTableManager implements Listener {
         structure.add(block(table, point(table.location, 0, .89, .77), face, table.style.rail, 3.08f, .12f, .16f));
         structure.add(block(table, point(table.location, -1.46, .89, 0), face, table.style.rail, .16f, .12f, 1.42f));
         structure.add(block(table, point(table.location, 1.46, .89, 0), face, table.style.rail, .16f, .12f, 1.42f));
-        for (double x : new double[]{-1.22, 1.22}) for (double z : new double[]{-.57, .57}) structure.add(block(table, point(table.location, x, .36, z), face, table.style.leg, .18f, .72f, .18f));
+        for (double end : new double[]{-1.05, 1.05}) {
+            structure.add(block(table, point(table.location, end, .35, 0), face, table.style.leg, .27f, .62f, 1.08f));
+            structure.add(block(table, point(table.location, end, .075, 0), face, table.style.rail, .45f, .13f, 1.38f));
+        }
+        structure.add(block(table, point(table.location, 0, .71, .85), face, table.style.trim, 2.56f, .025f, .029f));
         for (double x : new double[]{-1.42, 1.42}) for (double z : new double[]{-.72, .72}) structure.add(block(table, point(table.location, x, .955, z), face, table.style.trim, .17f, .055f, .17f));
         TextDisplay title = text(table, point(table.location, 0, .73, .91), face, .66f); title.text(Component.text("♠  " + table.name + "  ♠", table.style.accent).decorate(TextDecoration.BOLD)); structure.add(title);
         TextDisplay prompt = text(table, point(table.location, 0, .48, .92), face, .50f); structure.add(prompt);
@@ -273,7 +277,7 @@ public final class BlackjackTableManager implements Listener {
     private void replace(View old, Table table) { plugin.tableAccess.clear("blackjack", old.table.id); old.remove(); tables.remove(old.table.id); spawn(table); save(); }
     private View find(String id) { return id == null ? null : tables.get(id.toLowerCase(Locale.ROOT)); }
     private boolean missing(Player player, String id) { player.sendMessage("§cNo Blackjack table exists with ID §f" + id + "§c."); return false; }
-    private String cleanName(String name) { return name == null || name.isBlank() ? "BLACKJACK" : name.substring(0, Math.min(28, name.length())); }
+    private String cleanName(String name) { return name == null || name.isBlank() || name.equals("null") || name.equals("BLACKJACK") ? "Velvet Twenty-One" : name.substring(0, Math.min(28, name.length())); }
     private void clearDynamic(View view) { view.dynamic.forEach(this::removeEntity); view.dynamic.clear(); }
     private void removeEntity(Entity entity) { if (entity != null && !entity.isDead()) entity.remove(); }
     private Location point(Location origin, double right, double up, double forward) { double radians = Math.toRadians(origin.getYaw()); return origin.clone().add(-Math.cos(radians) * right + Math.sin(radians) * forward, up, -Math.sin(radians) * right - Math.cos(radians) * forward); }

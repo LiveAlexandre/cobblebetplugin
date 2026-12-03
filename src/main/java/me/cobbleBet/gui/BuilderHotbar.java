@@ -33,7 +33,7 @@ final class BuilderHotbar {
         data.set(escrow, PersistentDataType.BYTE_ARRAY, bytes);
         data.set(selected, PersistentDataType.INTEGER, player.getInventory().getHeldItemSlot());
         for (Tool control : Tool.values()) {
-            ItemStack item = MenuTheme.item(control.material, control.label, control.color, control.hint, "Select this slot and press Q.");
+            ItemStack item = MenuTheme.item(control.material, control.label, control.color, control.hint, "Right-click or press your Drop key.");
             item.editMeta(meta -> meta.getPersistentDataContainer().set(tool, PersistentDataType.INTEGER, control.ordinal()));
             player.getInventory().setItem(control.ordinal(), item);
         }
@@ -48,15 +48,15 @@ final class BuilderHotbar {
     }
 
     enum Tool {
-        AIM(Material.COMPASS, "Anchor", NamedTextColor.AQUA, "Right-click to anchor · Q unlocks"),
-        LEFT(Material.ARROW, "Rotate left", NamedTextColor.WHITE, "Sneak + Q for 90°"),
-        RIGHT(Material.SPECTRAL_ARROW, "Rotate right", NamedTextColor.WHITE, "Sneak + Q for 90°"),
-        NUDGE(Material.PISTON, "Nudge", NamedTextColor.AQUA, "Look in a direction · Sneak reverses"),
-        PRECISION(Material.IRON_NUGGET, "Precision", NamedTextColor.WHITE, "Toggle ½ block / ⅛ block"),
-        ALIGN(Material.LODESTONE, "Alignment", NamedTextColor.WHITE, "Cycle center, front, and back"),
-        REVIEW(Material.SPYGLASS, "Review", NamedTextColor.GOLD, "Check position, facing, and placement issues"),
-        CONFIRM(Material.LIME_DYE, "Confirm placement", NamedTextColor.GREEN, "Requires a locked anchor"),
-        CANCEL(Material.BARRIER, "Cancel builder", NamedTextColor.RED, "Restore your original hotbar");
+        AIM(Material.COMPASS, "Pick Spot", NamedTextColor.AQUA, "Aim at a surface to lock the preview. Use again to unlock."),
+        LEFT(Material.ARROW, "Rotate Left", NamedTextColor.WHITE, "Turn 22.5°. Sneak to turn 90°."),
+        RIGHT(Material.SPECTRAL_ARROW, "Rotate Right", NamedTextColor.WHITE, "Turn 22.5°. Sneak to turn 90°."),
+        NUDGE(Material.PISTON, "Nudge", NamedTextColor.WHITE, "Look in the direction to move. Sneak to reverse."),
+        PRECISION(Material.IRON_NUGGET, "Nudge Size", NamedTextColor.WHITE, "Switch between ½ block and ⅛ block."),
+        ALIGN(Material.LODESTONE, "Align", NamedTextColor.WHITE, "Cycle through center, front, and back."),
+        REVIEW(Material.SPYGLASS, "Placement Details", NamedTextColor.WHITE, "Show coordinates, rotation, and placement issues."),
+        CONFIRM(Material.LIME_DYE, "Save Placement", NamedTextColor.GREEN, "Place the model at the locked spot."),
+        CANCEL(Material.BARRIER, "Cancel", NamedTextColor.RED, "Discard the preview and restore your hotbar.");
         final Material material;
         final String label, hint;
         final NamedTextColor color;

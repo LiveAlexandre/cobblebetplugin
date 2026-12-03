@@ -47,7 +47,7 @@ public final class CoinflipBoardManager implements Listener {
                 else if(modelVersion==2)savedY-=1.52;
                 spawn(new Board(String.valueOf(map.get("id")),
                         new Location(world, number(map.get("x")), savedY, number(map.get("z")), (float)number(map.get("yaw")), 0),
-                        style, String.valueOf(map.get("name"))));
+                        style, modelName(String.valueOf(map.get("name")))));
             } catch (RuntimeException error) {
                 plugin.getLogger().warning("Skipped an invalid Coinflip board: " + error.getMessage());
             }
@@ -58,7 +58,7 @@ public final class CoinflipBoardManager implements Listener {
         Style style = Style.parse(styleName);
         if (style == null) { player.sendMessage("§cUnknown style. Choose: " + String.join(", ", styles())); return; }
         if (!PremiumModels.allowed(player, style.id)) return;
-        String cleanName = name == null || name.isBlank() ? "COINFLIP" : name.substring(0, Math.min(28, name.length()));
+        String cleanName = modelName(name);
         plugin.modelEditor.begin(player, new me.cobbleBet.gui.BuilderDraft("coinflip", null, cleanName, .03, 0.85,
                 location -> renderDraft(id -> new Board(id, location, style, cleanName)),
                 location -> PremiumModels.allowed(player, style.id) && install(new Board(nextId(), location, style, cleanName), null), null));
@@ -153,22 +153,30 @@ public final class CoinflipBoardManager implements Listener {
     private BoardView find(String id){return id==null?null:boards.get(id.toLowerCase(Locale.ROOT));}
     private void clearEntities(){boards.values().forEach(BoardView::remove);}
 
+    private static String modelName(String name) {
+        if (name == null || name.isBlank() || name.equals("null") || name.equals("COINFLIP")) return "The Gilded Flip";
+        return name.substring(0, Math.min(28, name.length()));
+    }
+
     private void spawn(Board board) {
         World world=board.location.getWorld();if(world==null)return;
         BoardView duplicate=boards.remove(board.id);if(duplicate!=null){duplicate.remove();plugin.getLogger().warning("Removed a duplicate Coinflip model with ID "+board.id+".");}
         List<Entity> entities=new ArrayList<>();float face=board.location.getYaw()+180;
 
-        // Precise display geometry keeps the model straight and properly joined.
-        // Item displays keep the decorative materials seated against the frame.
+        // A freestanding brass-framed board with a single coin crest.
         entities.add(block(world,point(board.location,0,2.28,0),face,board.style.panel,3.72f,2.18f,.16f));
         entities.add(block(world,point(board.location,0,3.43,.01),face,board.style.frame,4.02f,.20f,.28f));
         entities.add(block(world,point(board.location,0,1.13,.01),face,board.style.frame,4.02f,.20f,.28f));
         entities.add(block(world,point(board.location,-1.91,2.28,.01),face,board.style.frame,.20f,2.50f,.28f));
         entities.add(block(world,point(board.location,1.91,2.28,.01),face,board.style.frame,.20f,2.50f,.28f));
+        Material inlay = board.style == Style.CLASSIC ? Material.OXIDIZED_COPPER : board.style.post;
+        entities.add(block(world, point(board.location, 0, 3.57, .01), face, inlay, 1.44f, .13f, .27f));
+        entities.add(decoration(world, point(board.location, 0, 3.72, .16), face, board.style.icon, false));
         for(double side:new double[]{-1.28,1.28}){
             entities.add(block(world,point(board.location,side,.57,.04),face,board.style.post,.20f,1.14f,.20f));
             entities.add(block(world,point(board.location,side,.08,.04),face,board.style.frame,.72f,.16f,.54f));
-            entities.add(decoration(world,point(board.location,side,3.64,.10),face,board.style.icon,side<0));
+            entities.add(block(world,point(board.location,side,.22,.04),face,inlay,.30f,.11f,.30f));
+            entities.add(block(world,point(board.location,side,3.43,.16),face,inlay,.42f,.06f,.034f));
         }
 
         TextDisplay header=text(world,point(board.location,0,3.12,.19),face,Color.fromARGB(145,5,5,5),1.08f);entities.add(header);

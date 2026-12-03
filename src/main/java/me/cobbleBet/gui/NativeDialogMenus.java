@@ -20,6 +20,7 @@ public final class NativeDialogMenus {
     private NativeDialogMenus() {}
 
     public static boolean open(CobbleMenuController controller, Player player, String page) {
+        if (page.equalsIgnoreCase("WALLET")) return false;
         CobbleMenuController.DialogMenu menu = controller.dialogMenu(player, page);
         List<ActionButton> actions = new ArrayList<>();
         for (CobbleMenuController.DialogButton button : menu.buttons()) {
